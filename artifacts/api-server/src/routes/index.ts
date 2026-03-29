@@ -8,6 +8,7 @@ import tpRouter from "./tp";
 import simRouter from "./sim";
 import assessmentsRouter from "./assessments";
 import pilotReportRouter from "./pilotReport";
+import paymentsRouter from "./payments";
 
 const router = Router();
 
@@ -20,5 +21,6 @@ router.use("/tp", tpRouter);
 router.use("/tp", simRouter);
 router.use("/assessments", assessmentsRouter);
 router.use("/pilot", pilotReportRouter);
+router.use("/payments", paymentsRouter);
 
 export default router;

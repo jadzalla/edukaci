@@ -403,3 +403,69 @@ export const GetPilotReportDataResponse = zod.object({
     }),
   ),
 });
+
+/**
+ * Returns all available subscription tiers with pricing.
+ */
+export const ListSubscriptionTiersResponseItem = zod.object({
+  id: zod.string(),
+  labelFr: zod.string(),
+  priceXof: zod.number(),
+  durationDays: zod.number(),
+  subjectsAllowed: zod.array(zod.string()),
+  maxStudents: zod.number(),
+});
+export const ListSubscriptionTiersResponse = zod.array(
+  ListSubscriptionTiersResponseItem,
+);
+
+export const InitiateCinetpayPaymentBody = zod.object({
+  studentId: zod.string().uuid(),
+  tierId: zod.string(),
+});
+
+export const InitiateCinetpayPaymentResponse = zod.object({
+  paymentId: zod.string().uuid(),
+  paymentUrl: zod.string(),
+  providerTransactionId: zod.string(),
+});
+
+/**
+ * Webhook receiver for CinetPay payment notifications.
+ */
+export const CinetpayWebhookBody = zod.object({}).passthrough();
+
+export const CinetpayWebhookResponse = zod.object({
+  received: zod.boolean().optional(),
+});
+
+export const InitiateWavePaymentBody = zod.object({
+  studentId: zod.string().uuid(),
+  tierId: zod.string(),
+});
+
+export const InitiateWavePaymentResponse = zod.object({
+  paymentId: zod.string().uuid(),
+  paymentUrl: zod.string(),
+  providerTransactionId: zod.string(),
+});
+
+export const WaveWebhookBody = zod.object({}).passthrough();
+
+export const WaveWebhookResponse = zod.object({
+  received: zod.boolean().optional(),
+});
+
+export const GetSubscriptionStatusParams = zod.object({
+  studentId: zod.coerce.string().uuid(),
+});
+
+export const GetSubscriptionStatusResponse = zod.object({
+  studentId: zod.string().uuid(),
+  isPilotBypass: zod.boolean(),
+  hasActiveSubscription: zod.boolean(),
+  tierId: zod.string().nullish(),
+  subjectsAllowed: zod.array(zod.string()),
+  expiresAt: zod.coerce.date().nullish(),
+  canAccess: zod.boolean(),
+});

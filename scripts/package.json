@@ -8,6 +8,7 @@
     "seed": "tsx ./src/seed.ts",
     "migrate-stage3": "tsx ./src/migrate-stage3.ts",
     "inject-sims": "tsx ./src/inject-sims.ts",
+    "migrate-stage6": "tsx ./src/migrate-stage6.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

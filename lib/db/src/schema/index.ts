@@ -4,3 +4,4 @@ export * from "./users";
 export * from "./curriculum";
 export * from "./sessions";
 export * from "./assessments";
+export * from "./payments";

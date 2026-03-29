@@ -12,6 +12,7 @@ tags:
   - name: tp
   - name: teachers-workspace
   - name: assessments
+  - name: payments
 
 paths:
   /healthz:
@@ -537,6 +538,125 @@ paths:
             text/html:
               schema:
                 type: string
+
+  /payments/tiers:
+    get:
+      operationId: listSubscriptionTiers
+      tags: [payments]
+      description: Returns all available subscription tiers with pricing.
+      responses:
+        "200":
+          description: List of subscription tiers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SubscriptionTier"
+
+  /payments/cinetpay/initiate:
+    post:
+      operationId: initiateCinetpayPayment
+      tags: [payments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InitiatePaymentRequest"
+      responses:
+        "200":
+          description: Payment initiated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentInitiateResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
+  /payments/cinetpay/webhook:
+    post:
+      operationId: cinetpayWebhook
+      tags: [payments]
+      description: Webhook receiver for CinetPay payment notifications.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Webhook received
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received:
+                    type: boolean
+
+  /payments/wave/initiate:
+    post:
+      operationId: initiateWavePayment
+      tags: [payments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InitiatePaymentRequest"
+      responses:
+        "200":
+          description: Payment initiated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentInitiateResponse"
+
+  /payments/wave/webhook:
+    post:
+      operationId: waveWebhook
+      tags: [payments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Webhook received
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received:
+                    type: boolean
+
+  /payments/status/{studentId}:
+    get:
+      operationId: getSubscriptionStatus
+      tags: [payments]
+      parameters:
+        - name: studentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Subscription status for this student
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionStatus"
 
 components:
   schemas:
@@ -1118,3 +1238,69 @@ components:
           items:
             $ref: "#/components/schemas/PilotStudentRow"
       required: [generatedAt, totalStudents, studentsWithBothScores, studentsWithGender, rows]
+
+    SubscriptionTier:
+      type: object
+      properties:
+        id:
+          type: string
+        labelFr:
+          type: string
+        priceXof:
+          type: integer
+        durationDays:
+          type: integer
+        subjectsAllowed:
+          type: array
+          items:
+            type: string
+        maxStudents:
+          type: integer
+      required: [id, labelFr, priceXof, durationDays, subjectsAllowed, maxStudents]
+
+    InitiatePaymentRequest:
+      type: object
+      properties:
+        studentId:
+          type: string
+          format: uuid
+        tierId:
+          type: string
+      required: [studentId, tierId]
+
+    PaymentInitiateResponse:
+      type: object
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        paymentUrl:
+          type: string
+        providerTransactionId:
+          type: string
+      required: [paymentId, paymentUrl, providerTransactionId]
+
+    SubscriptionStatus:
+      type: object
+      properties:
+        studentId:
+          type: string
+          format: uuid
+        isPilotBypass:
+          type: boolean
+        hasActiveSubscription:
+          type: boolean
+        tierId:
+          type: string
+          nullable: true
+        subjectsAllowed:
+          type: array
+          items:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        canAccess:
+          type: boolean
+      required: [studentId, isPilotBypass, hasActiveSubscription, subjectsAllowed, canAccess]

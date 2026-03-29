@@ -316,6 +316,36 @@ export interface PilotReportData {
   rows: PilotStudentRow[];
 }
 
+export interface SubscriptionTier {
+  id: string;
+  labelFr: string;
+  priceXof: number;
+  durationDays: number;
+  subjectsAllowed: string[];
+  maxStudents: number;
+}
+
+export interface InitiatePaymentRequest {
+  studentId: string;
+  tierId: string;
+}
+
+export interface PaymentInitiateResponse {
+  paymentId: string;
+  paymentUrl: string;
+  providerTransactionId: string;
+}
+
+export interface SubscriptionStatus {
+  studentId: string;
+  isPilotBypass: boolean;
+  hasActiveSubscription: boolean;
+  tierId?: string | null;
+  subjectsAllowed: string[];
+  expiresAt?: string | null;
+  canAccess: boolean;
+}
+
 export type ListCompetencesParams = {
   subject?: ListCompetencesSubject;
 };
@@ -353,3 +383,15 @@ export const GetClassHeatmapSubject = {
   PC: "PC",
   SVT: "SVT",
 } as const;
+
+export type CinetpayWebhookBody = { [key: string]: unknown };
+
+export type CinetpayWebhook200 = {
+  received?: boolean;
+};
+
+export type WaveWebhookBody = { [key: string]: unknown };
+
+export type WaveWebhook200 = {
+  received?: boolean;
+};

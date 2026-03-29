@@ -19,6 +19,8 @@ import type {
   AdvancePhaseRequest,
   AdvancePhaseResponse,
   AssessmentRecord,
+  CinetpayWebhook200,
+  CinetpayWebhookBody,
   CompetenceDetail,
   CompetenceSummary,
   CreateAssessmentRequest,
@@ -28,11 +30,13 @@ import type {
   GetClassHeatmapParams,
   HealthStatus,
   HeatmapData,
+  InitiatePaymentRequest,
   LeconDetail,
   LessonPlanRequest,
   ListCompetencesParams,
   ListTpFichesParams,
   NotFound,
+  PaymentInitiateResponse,
   PilotReportData,
   SendMessageRequest,
   StartTpRequest,
@@ -41,8 +45,12 @@ import type {
   StartTutorResponse,
   SubmitResponsesRequest,
   SubmitResponsesResult,
+  SubscriptionStatus,
+  SubscriptionTier,
   TeacherDashboard,
   TpFiche,
+  WaveWebhook200,
+  WaveWebhookBody,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
@@ -1812,6 +1820,486 @@ export function useGetPilotReportHtml<
   request?: SecondParameter<typeof customFetch>;
 }): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetPilotReportHtmlQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Returns all available subscription tiers with pricing.
+ */
+export const getListSubscriptionTiersUrl = () => {
+  return `/api/payments/tiers`;
+};
+
+export const listSubscriptionTiers = async (
+  options?: RequestInit,
+): Promise<SubscriptionTier[]> => {
+  return customFetch<SubscriptionTier[]>(getListSubscriptionTiersUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSubscriptionTiersQueryKey = () => {
+  return [`/api/payments/tiers`] as const;
+};
+
+export const getListSubscriptionTiersQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSubscriptionTiers>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listSubscriptionTiers>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListSubscriptionTiersQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listSubscriptionTiers>>
+  > = ({ signal }) => listSubscriptionTiers({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSubscriptionTiers>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSubscriptionTiersQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSubscriptionTiers>>
+>;
+export type ListSubscriptionTiersQueryError = ErrorType<unknown>;
+
+export function useListSubscriptionTiers<
+  TData = Awaited<ReturnType<typeof listSubscriptionTiers>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listSubscriptionTiers>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSubscriptionTiersQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getInitiateCinetpayPaymentUrl = () => {
+  return `/api/payments/cinetpay/initiate`;
+};
+
+export const initiateCinetpayPayment = async (
+  initiatePaymentRequest: InitiatePaymentRequest,
+  options?: RequestInit,
+): Promise<PaymentInitiateResponse> => {
+  return customFetch<PaymentInitiateResponse>(getInitiateCinetpayPaymentUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(initiatePaymentRequest),
+  });
+};
+
+export const getInitiateCinetpayPaymentMutationOptions = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof initiateCinetpayPayment>>,
+    TError,
+    { data: BodyType<InitiatePaymentRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof initiateCinetpayPayment>>,
+  TError,
+  { data: BodyType<InitiatePaymentRequest> },
+  TContext
+> => {
+  const mutationKey = ["initiateCinetpayPayment"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof initiateCinetpayPayment>>,
+    { data: BodyType<InitiatePaymentRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return initiateCinetpayPayment(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type InitiateCinetpayPaymentMutationResult = NonNullable<
+  Awaited<ReturnType<typeof initiateCinetpayPayment>>
+>;
+export type InitiateCinetpayPaymentMutationBody =
+  BodyType<InitiatePaymentRequest>;
+export type InitiateCinetpayPaymentMutationError = ErrorType<NotFound>;
+
+export const useInitiateCinetpayPayment = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof initiateCinetpayPayment>>,
+    TError,
+    { data: BodyType<InitiatePaymentRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof initiateCinetpayPayment>>,
+  TError,
+  { data: BodyType<InitiatePaymentRequest> },
+  TContext
+> => {
+  return useMutation(getInitiateCinetpayPaymentMutationOptions(options));
+};
+
+/**
+ * Webhook receiver for CinetPay payment notifications.
+ */
+export const getCinetpayWebhookUrl = () => {
+  return `/api/payments/cinetpay/webhook`;
+};
+
+export const cinetpayWebhook = async (
+  cinetpayWebhookBody: CinetpayWebhookBody,
+  options?: RequestInit,
+): Promise<CinetpayWebhook200> => {
+  return customFetch<CinetpayWebhook200>(getCinetpayWebhookUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(cinetpayWebhookBody),
+  });
+};
+
+export const getCinetpayWebhookMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cinetpayWebhook>>,
+    TError,
+    { data: BodyType<CinetpayWebhookBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof cinetpayWebhook>>,
+  TError,
+  { data: BodyType<CinetpayWebhookBody> },
+  TContext
+> => {
+  const mutationKey = ["cinetpayWebhook"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof cinetpayWebhook>>,
+    { data: BodyType<CinetpayWebhookBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return cinetpayWebhook(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CinetpayWebhookMutationResult = NonNullable<
+  Awaited<ReturnType<typeof cinetpayWebhook>>
+>;
+export type CinetpayWebhookMutationBody = BodyType<CinetpayWebhookBody>;
+export type CinetpayWebhookMutationError = ErrorType<unknown>;
+
+export const useCinetpayWebhook = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cinetpayWebhook>>,
+    TError,
+    { data: BodyType<CinetpayWebhookBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof cinetpayWebhook>>,
+  TError,
+  { data: BodyType<CinetpayWebhookBody> },
+  TContext
+> => {
+  return useMutation(getCinetpayWebhookMutationOptions(options));
+};
+
+export const getInitiateWavePaymentUrl = () => {
+  return `/api/payments/wave/initiate`;
+};
+
+export const initiateWavePayment = async (
+  initiatePaymentRequest: InitiatePaymentRequest,
+  options?: RequestInit,
+): Promise<PaymentInitiateResponse> => {
+  return customFetch<PaymentInitiateResponse>(getInitiateWavePaymentUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(initiatePaymentRequest),
+  });
+};
+
+export const getInitiateWavePaymentMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof initiateWavePayment>>,
+    TError,
+    { data: BodyType<InitiatePaymentRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof initiateWavePayment>>,
+  TError,
+  { data: BodyType<InitiatePaymentRequest> },
+  TContext
+> => {
+  const mutationKey = ["initiateWavePayment"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof initiateWavePayment>>,
+    { data: BodyType<InitiatePaymentRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return initiateWavePayment(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type InitiateWavePaymentMutationResult = NonNullable<
+  Awaited<ReturnType<typeof initiateWavePayment>>
+>;
+export type InitiateWavePaymentMutationBody = BodyType<InitiatePaymentRequest>;
+export type InitiateWavePaymentMutationError = ErrorType<unknown>;
+
+export const useInitiateWavePayment = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof initiateWavePayment>>,
+    TError,
+    { data: BodyType<InitiatePaymentRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof initiateWavePayment>>,
+  TError,
+  { data: BodyType<InitiatePaymentRequest> },
+  TContext
+> => {
+  return useMutation(getInitiateWavePaymentMutationOptions(options));
+};
+
+export const getWaveWebhookUrl = () => {
+  return `/api/payments/wave/webhook`;
+};
+
+export const waveWebhook = async (
+  waveWebhookBody: WaveWebhookBody,
+  options?: RequestInit,
+): Promise<WaveWebhook200> => {
+  return customFetch<WaveWebhook200>(getWaveWebhookUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(waveWebhookBody),
+  });
+};
+
+export const getWaveWebhookMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof waveWebhook>>,
+    TError,
+    { data: BodyType<WaveWebhookBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof waveWebhook>>,
+  TError,
+  { data: BodyType<WaveWebhookBody> },
+  TContext
+> => {
+  const mutationKey = ["waveWebhook"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof waveWebhook>>,
+    { data: BodyType<WaveWebhookBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return waveWebhook(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WaveWebhookMutationResult = NonNullable<
+  Awaited<ReturnType<typeof waveWebhook>>
+>;
+export type WaveWebhookMutationBody = BodyType<WaveWebhookBody>;
+export type WaveWebhookMutationError = ErrorType<unknown>;
+
+export const useWaveWebhook = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof waveWebhook>>,
+    TError,
+    { data: BodyType<WaveWebhookBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof waveWebhook>>,
+  TError,
+  { data: BodyType<WaveWebhookBody> },
+  TContext
+> => {
+  return useMutation(getWaveWebhookMutationOptions(options));
+};
+
+export const getGetSubscriptionStatusUrl = (studentId: string) => {
+  return `/api/payments/status/${studentId}`;
+};
+
+export const getSubscriptionStatus = async (
+  studentId: string,
+  options?: RequestInit,
+): Promise<SubscriptionStatus> => {
+  return customFetch<SubscriptionStatus>(
+    getGetSubscriptionStatusUrl(studentId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetSubscriptionStatusQueryKey = (studentId: string) => {
+  return [`/api/payments/status/${studentId}`] as const;
+};
+
+export const getGetSubscriptionStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSubscriptionStatus>>,
+  TError = ErrorType<unknown>,
+>(
+  studentId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSubscriptionStatus>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetSubscriptionStatusQueryKey(studentId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSubscriptionStatus>>
+  > = ({ signal }) =>
+    getSubscriptionStatus(studentId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!studentId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSubscriptionStatus>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSubscriptionStatusQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSubscriptionStatus>>
+>;
+export type GetSubscriptionStatusQueryError = ErrorType<unknown>;
+
+export function useGetSubscriptionStatus<
+  TData = Awaited<ReturnType<typeof getSubscriptionStatus>>,
+  TError = ErrorType<unknown>,
+>(
+  studentId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSubscriptionStatus>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSubscriptionStatusQueryOptions(studentId, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

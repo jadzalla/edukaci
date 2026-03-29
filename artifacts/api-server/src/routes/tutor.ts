@@ -7,6 +7,7 @@ import { buildTutorContext, assembleTutorSystemPrompt } from "../lib/systemPromp
 import { edukaci_tools, handleToolCall, type ToolCallContext } from "../lib/claudeTools";
 import { detectDirectAnswer, regenerateWithEscalation, logViolation } from "../lib/socraticValidator";
 import { StartTutorSessionBody, StartTutorSessionResponse, SendTutorMessageBody } from "@workspace/api-zod";
+import { requireSubscription } from "../middleware/subscriptionGate";
 
 const router: IRouter = Router();
 const client = new Anthropic();
@@ -16,7 +17,7 @@ const MAX_TOKENS = 1024;
 
 // POST /api/tutor/start
 // System prompt assembled once, persisted to sessions.system_prompt_text.
-router.post("/start", async (req, res) => {
+router.post("/start", requireSubscription, async (req, res) => {
   const body = StartTutorSessionBody.safeParse(req.body);
   if (!body.success) {
     res.status(400).json({ error: "Invalid request body" });

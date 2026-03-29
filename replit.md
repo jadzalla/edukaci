@@ -275,3 +275,38 @@ Generated Zod schemas. Barrel at `src/index.ts` re-exports everything from `./ge
 - Student-facing progress API — `/api/students/:id/progress`
 - WhatsApp parent notification via Orange CI SMS gateway
 - Remaining 14 custom sims (nutrition/blood series — CI-TP-SVT-3E-01 through -14)
+
+## Stage 6 — Payment & Subscription Gate (complete)
+
+**Schema additions (`lib/db/src/schema/`):**
+- `isPilotSchool: boolean` added to `schools` table
+- `payments.ts`: `SUBSCRIPTION_TIERS` (eleve 3500/mo, eleve+ 6000/mo, famille 10000/mo 3 students, bac_prep 8000/270d); `payments` + `subscriptions` tables
+- `migrate-stage6.ts`: marks all 3 seeded schools as pilot schools (`is_pilot_school = true`)
+
+**API routes (`artifacts/api-server/src/routes/payments.ts`):**
+- `GET /api/payments/tiers` — returns all 4 tiers
+- `GET /api/payments/status/:studentId` — returns access status + pilot/subscription info
+- `POST /api/payments/cinetpay/initiate` — creates pending payment + calls CinetPay checkout API
+- `POST /api/payments/cinetpay/webhook` — verifies HMAC (if secret set), activates subscription on `cpm_result=00`
+- `POST /api/payments/wave/initiate` — calls Wave checkout sessions API
+- `POST /api/payments/wave/webhook` — verifies HMAC (if secret set), activates on `checkout_status=complete`
+
+**Subscription gate (`artifacts/api-server/src/middleware/subscriptionGate.ts`):**
+- `resolveAccess(studentId)` — checks pilot bypass (school.isPilotSchool) first, then active subscription
+- `requireSubscription` middleware — returns 402 with French error if no access; fail-open on DB error (calls `next()`)
+- Applied to: `POST /api/tutor/start`, `POST /api/tp/start`, `POST /api/assessments/:id/respond`
+
+**React components (`artifacts/web-app/src/components/Subscription/`):**
+- `SubscriptionStatus.tsx` — pilot badge / active tier+expiry / subscribe CTA
+- `PaymentFlow.tsx` — tier selector + CinetPay/Wave provider picker + initiate redirect
+- `index.ts` barrel
+
+**OpenAPI + codegen:** payment paths + schemas added to `lib/api-spec/openapi.yaml`; all `description` fields present; codegen generates 8 new Zod schemas; new TS types exported from `lib/api-zod/src/index.ts`
+
+**Verification (all pass):**
+- Tiers endpoint: 4 tiers with correct XOF pricing ✓
+- Pilot bypass: `{canAccess: true, isPilotBypass: true, subjectsAllowed: [MATHS,PC,SVT]}` ✓
+- Tutor start with pilot student: HTTP 200 ✓
+- Subscription gate with unknown student: HTTP 402 + French error ✓
+- CinetPay webhook simulation: `{received: true}` ✓
+- TypeScript typecheck: 0 errors ✓

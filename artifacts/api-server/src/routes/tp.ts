@@ -12,6 +12,7 @@ import {
   AdvanceTpPhaseBody,
   AdvanceTpPhaseResponse,
 } from "@workspace/api-zod";
+import { requireSubscription } from "../middleware/subscriptionGate";
 
 const router: IRouter = Router();
 const client = new Anthropic();
@@ -24,7 +25,7 @@ type TpPhase = (typeof PHASE_ORDER)[number];
 
 // POST /api/tp/start
 // System prompt assembled once for prediction phase, persisted to sessions.system_prompt_text.
-router.post("/start", async (req, res) => {
+router.post("/start", requireSubscription, async (req, res) => {
   const body = StartTpSessionBody.safeParse(req.body);
   if (!body.success) {
     res.status(400).json({ error: "Invalid request body" });

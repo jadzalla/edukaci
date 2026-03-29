@@ -11,6 +11,7 @@ import {
   CreateAssessmentBody,
   SubmitAssessmentResponseBody,
 } from "@workspace/api-zod";
+import { requireSubscription } from "../middleware/subscriptionGate";
 
 const router: IRouter = Router();
 const client = new Anthropic();
@@ -323,8 +324,8 @@ router.post("/", async (req, res) => {
 // ─── POST /api/assessments/:id/respond ───────────────────────────────────────
 // Student submits answers. MCQ auto-graded; open questions pending.
 
-router.post("/:id/respond", async (req, res) => {
-  const { id } = req.params;
+router.post("/:id/respond", requireSubscription, async (req, res) => {
+  const id = req.params.id as string;
   const body = SubmitAssessmentResponseBody.safeParse(req.body);
   if (!body.success) { res.status(400).json({ error: "Invalid request body" }); return; }
 

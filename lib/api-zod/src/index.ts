@@ -44,4 +44,8 @@ export type {
   TeacherDashboard,
   TpFiche,
   TpFichePhases,
+  SubscriptionTier,
+  InitiatePaymentRequest,
+  PaymentInitiateResponse,
+  SubscriptionStatus,
 } from "./generated/types";
