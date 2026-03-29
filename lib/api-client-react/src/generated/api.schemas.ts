@@ -193,6 +193,129 @@ export interface FlaggedSession {
   flaggedAt: string;
 }
 
+export type AssessmentQuestionType =
+  (typeof AssessmentQuestionType)[keyof typeof AssessmentQuestionType];
+
+export const AssessmentQuestionType = {
+  open: "open",
+  mcq: "mcq",
+} as const;
+
+export interface AssessmentQuestion {
+  id: string;
+  type: AssessmentQuestionType;
+  question: string;
+  choices?: string[] | null;
+  correctAnswer: string;
+  explanation: string;
+  competenceId: string;
+  leconId?: string | null;
+  maxScore: number;
+  bepcFormat: boolean;
+}
+
+export type GenerateAssessmentRequestType =
+  (typeof GenerateAssessmentRequestType)[keyof typeof GenerateAssessmentRequestType];
+
+export const GenerateAssessmentRequestType = {
+  bepc: "bepc",
+  formative: "formative",
+} as const;
+
+export interface GenerateAssessmentRequest {
+  competenceId: string;
+  type: GenerateAssessmentRequestType;
+  /**
+   * @minimum 1
+   * @maximum 10
+   */
+  questionCount?: number;
+  teacherId?: string | null;
+  className?: string | null;
+}
+
+export interface GeneratedAssessment {
+  competenceId: string;
+  competenceLibelle: string;
+  subject: string;
+  type: string;
+  totalPoints: number;
+  questions: AssessmentQuestion[];
+  markdownText: string;
+}
+
+export type CreateAssessmentRequestType =
+  (typeof CreateAssessmentRequestType)[keyof typeof CreateAssessmentRequestType];
+
+export const CreateAssessmentRequestType = {
+  pre_pilot: "pre_pilot",
+  post_pilot: "post_pilot",
+  formative: "formative",
+} as const;
+
+export interface CreateAssessmentRequest {
+  type: CreateAssessmentRequestType;
+  subject: string;
+  competenceId?: string | null;
+  createdByTeacherId?: string | null;
+  className?: string | null;
+  markdownText?: string | null;
+  questions: AssessmentQuestion[];
+}
+
+export interface AssessmentRecord {
+  assessmentId: string;
+  questionIds: string[];
+}
+
+export type SubmitResponsesRequestResponsesItem = {
+  questionId: string;
+  responseText: string;
+};
+
+export interface SubmitResponsesRequest {
+  studentId: string;
+  responses: SubmitResponsesRequestResponsesItem[];
+}
+
+export interface QuestionResult {
+  questionId: string;
+  scoreAwarded?: number | null;
+  maxScore: number;
+  isCorrect?: boolean | null;
+  explanation: string;
+}
+
+export interface SubmitResponsesResult {
+  assessmentId: string;
+  studentId: string;
+  results: QuestionResult[];
+  totalScored: number;
+  totalPossibleAutoGraded: number;
+  pendingManualGrading: number;
+}
+
+export interface PilotStudentRow {
+  studentId: string;
+  fullName: string;
+  schoolName: string;
+  gender?: string | null;
+  preScore?: number | null;
+  postScore?: number | null;
+  delta?: number | null;
+}
+
+export interface PilotReportData {
+  generatedAt: string;
+  totalStudents: number;
+  studentsWithBothScores: number;
+  studentsWithGender: number;
+  averageDelta?: number | null;
+  averageDeltaF?: number | null;
+  averageDeltaM?: number | null;
+  rows: PilotStudentRow[];
+}
+
 export type ListCompetencesParams = {
   subject?: ListCompetencesSubject;
 };

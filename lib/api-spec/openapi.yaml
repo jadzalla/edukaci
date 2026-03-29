@@ -11,6 +11,7 @@ tags:
   - name: tutor
   - name: tp
   - name: teachers-workspace
+  - name: assessments
 
 paths:
   /healthz:
@@ -411,6 +412,132 @@ paths:
               schema:
                 $ref: "#/components/schemas/NotFound"
 
+  /assessments/generate:
+    post:
+      operationId: generateAssessmentQuestions
+      tags: [assessments]
+      description: >
+        Generates BEPC-format or formative assessment questions for a given
+        competence using Claude. Returns both structured JSON (for in-app use)
+        and Markdown (for teacher export/print). Does NOT save to DB — the
+        caller decides whether to persist via POST /assessments.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateAssessmentRequest"
+      responses:
+        "200":
+          description: Generated assessment with questions and markdown
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeneratedAssessment"
+        "404":
+          description: Competence not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
+  /assessments:
+    post:
+      operationId: createAssessment
+      tags: [assessments]
+      description: Persists a generated assessment to the DB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAssessmentRequest"
+      responses:
+        "201":
+          description: Assessment persisted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssessmentRecord"
+
+  /assessments/{id}/respond:
+    post:
+      operationId: submitAssessmentResponse
+      tags: [assessments]
+      description: >
+        Student submits answers to all questions in an assessment.
+        MCQ questions are auto-graded immediately. Open questions receive
+        scoreAwarded null pending teacher grading.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitResponsesRequest"
+      responses:
+        "200":
+          description: Submission results with auto-graded scores
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitResponsesResult"
+        "404":
+          description: Assessment not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
+  /pilot/report:
+    get:
+      operationId: getPilotReportData
+      tags: [assessments]
+      description: >
+        Returns structured pilot impact data for all students across all
+        pilot schools. Used to generate the CSV and HTML-print report.
+      responses:
+        "200":
+          description: Pilot report data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PilotReportData"
+
+  /pilot/report/csv:
+    get:
+      operationId: downloadPilotReportCsv
+      tags: [assessments]
+      description: Downloads the pilot report as a UTF-8 CSV file with BOM.
+      responses:
+        "200":
+          description: CSV file
+          content:
+            text/csv:
+              schema:
+                type: string
+
+  /pilot/report/print:
+    get:
+      operationId: getPilotReportHtml
+      tags: [assessments]
+      description: >
+        Returns a print-ready HTML page containing the full pilot impact
+        report. Bilingual French primary, English section headers.
+      responses:
+        "200":
+          description: Print-ready HTML
+          content:
+            text/html:
+              schema:
+                type: string
+
 components:
   schemas:
     HealthStatus:
@@ -768,3 +895,226 @@ components:
           type: string
           format: date-time
       required: [sessionId, studentId, studentName, flaggedAt]
+
+    AssessmentQuestion:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [open, mcq]
+        question:
+          type: string
+        choices:
+          type: array
+          items:
+            type: string
+          nullable: true
+        correctAnswer:
+          type: string
+        explanation:
+          type: string
+        competenceId:
+          type: string
+        leconId:
+          type: string
+          nullable: true
+        maxScore:
+          type: integer
+        bepcFormat:
+          type: boolean
+      required: [id, type, question, correctAnswer, explanation, competenceId, maxScore, bepcFormat]
+
+    GenerateAssessmentRequest:
+      type: object
+      properties:
+        competenceId:
+          type: string
+        type:
+          type: string
+          enum: [bepc, formative]
+        questionCount:
+          type: integer
+          minimum: 1
+          maximum: 10
+          default: 5
+        teacherId:
+          type: string
+          format: uuid
+          nullable: true
+        className:
+          type: string
+          nullable: true
+      required: [competenceId, type]
+
+    GeneratedAssessment:
+      type: object
+      properties:
+        competenceId:
+          type: string
+        competenceLibelle:
+          type: string
+        subject:
+          type: string
+        type:
+          type: string
+        totalPoints:
+          type: integer
+        questions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssessmentQuestion"
+        markdownText:
+          type: string
+      required: [competenceId, competenceLibelle, subject, type, totalPoints, questions, markdownText]
+
+    CreateAssessmentRequest:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [pre_pilot, post_pilot, formative]
+        subject:
+          type: string
+        competenceId:
+          type: string
+          nullable: true
+        createdByTeacherId:
+          type: string
+          format: uuid
+          nullable: true
+        className:
+          type: string
+          nullable: true
+        markdownText:
+          type: string
+          nullable: true
+        questions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssessmentQuestion"
+      required: [type, subject, questions]
+
+    AssessmentRecord:
+      type: object
+      properties:
+        assessmentId:
+          type: string
+          format: uuid
+        questionIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required: [assessmentId, questionIds]
+
+    SubmitResponsesRequest:
+      type: object
+      properties:
+        studentId:
+          type: string
+          format: uuid
+        responses:
+          type: array
+          items:
+            type: object
+            properties:
+              questionId:
+                type: string
+                format: uuid
+              responseText:
+                type: string
+            required: [questionId, responseText]
+      required: [studentId, responses]
+
+    QuestionResult:
+      type: object
+      properties:
+        questionId:
+          type: string
+          format: uuid
+        scoreAwarded:
+          type: integer
+          nullable: true
+        maxScore:
+          type: integer
+        isCorrect:
+          type: boolean
+          nullable: true
+        explanation:
+          type: string
+      required: [questionId, maxScore, explanation]
+
+    SubmitResponsesResult:
+      type: object
+      properties:
+        assessmentId:
+          type: string
+          format: uuid
+        studentId:
+          type: string
+          format: uuid
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuestionResult"
+        totalScored:
+          type: integer
+        totalPossibleAutoGraded:
+          type: integer
+        pendingManualGrading:
+          type: integer
+      required: [assessmentId, studentId, results, totalScored, totalPossibleAutoGraded, pendingManualGrading]
+
+    PilotStudentRow:
+      type: object
+      properties:
+        studentId:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        schoolName:
+          type: string
+        gender:
+          type: string
+          nullable: true
+        preScore:
+          type: number
+          nullable: true
+        postScore:
+          type: number
+          nullable: true
+        delta:
+          type: number
+          nullable: true
+      required: [studentId, fullName, schoolName]
+
+    PilotReportData:
+      type: object
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        totalStudents:
+          type: integer
+        studentsWithBothScores:
+          type: integer
+        studentsWithGender:
+          type: integer
+        averageDelta:
+          type: number
+          nullable: true
+        averageDeltaF:
+          type: number
+          nullable: true
+        averageDeltaM:
+          type: number
+          nullable: true
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/PilotStudentRow"
+      required: [generatedAt, totalStudents, studentsWithBothScores, studentsWithGender, rows]

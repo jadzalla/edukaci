@@ -18,9 +18,13 @@ import type {
 import type {
   AdvancePhaseRequest,
   AdvancePhaseResponse,
+  AssessmentRecord,
   CompetenceDetail,
   CompetenceSummary,
+  CreateAssessmentRequest,
   FlaggedSession,
+  GenerateAssessmentRequest,
+  GeneratedAssessment,
   GetClassHeatmapParams,
   HealthStatus,
   HeatmapData,
@@ -29,11 +33,14 @@ import type {
   ListCompetencesParams,
   ListTpFichesParams,
   NotFound,
+  PilotReportData,
   SendMessageRequest,
   StartTpRequest,
   StartTpResponse,
   StartTutorRequest,
   StartTutorResponse,
+  SubmitResponsesRequest,
+  SubmitResponsesResult,
   TeacherDashboard,
   TpFiche,
 } from "./api.schemas";
@@ -1332,6 +1339,479 @@ export function useGetFlaggedSessions<
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetFlaggedSessionsQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Generates BEPC-format or formative assessment questions for a given competence using Claude. Returns both structured JSON (for in-app use) and Markdown (for teacher export/print). Does NOT save to DB — the caller decides whether to persist via POST /assessments.
+
+ */
+export const getGenerateAssessmentQuestionsUrl = () => {
+  return `/api/assessments/generate`;
+};
+
+export const generateAssessmentQuestions = async (
+  generateAssessmentRequest: GenerateAssessmentRequest,
+  options?: RequestInit,
+): Promise<GeneratedAssessment> => {
+  return customFetch<GeneratedAssessment>(getGenerateAssessmentQuestionsUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(generateAssessmentRequest),
+  });
+};
+
+export const getGenerateAssessmentQuestionsMutationOptions = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof generateAssessmentQuestions>>,
+    TError,
+    { data: BodyType<GenerateAssessmentRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof generateAssessmentQuestions>>,
+  TError,
+  { data: BodyType<GenerateAssessmentRequest> },
+  TContext
+> => {
+  const mutationKey = ["generateAssessmentQuestions"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof generateAssessmentQuestions>>,
+    { data: BodyType<GenerateAssessmentRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return generateAssessmentQuestions(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GenerateAssessmentQuestionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof generateAssessmentQuestions>>
+>;
+export type GenerateAssessmentQuestionsMutationBody =
+  BodyType<GenerateAssessmentRequest>;
+export type GenerateAssessmentQuestionsMutationError = ErrorType<NotFound>;
+
+export const useGenerateAssessmentQuestions = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof generateAssessmentQuestions>>,
+    TError,
+    { data: BodyType<GenerateAssessmentRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof generateAssessmentQuestions>>,
+  TError,
+  { data: BodyType<GenerateAssessmentRequest> },
+  TContext
+> => {
+  return useMutation(getGenerateAssessmentQuestionsMutationOptions(options));
+};
+
+/**
+ * Persists a generated assessment to the DB.
+ */
+export const getCreateAssessmentUrl = () => {
+  return `/api/assessments`;
+};
+
+export const createAssessment = async (
+  createAssessmentRequest: CreateAssessmentRequest,
+  options?: RequestInit,
+): Promise<AssessmentRecord> => {
+  return customFetch<AssessmentRecord>(getCreateAssessmentUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createAssessmentRequest),
+  });
+};
+
+export const getCreateAssessmentMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createAssessment>>,
+    TError,
+    { data: BodyType<CreateAssessmentRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createAssessment>>,
+  TError,
+  { data: BodyType<CreateAssessmentRequest> },
+  TContext
+> => {
+  const mutationKey = ["createAssessment"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createAssessment>>,
+    { data: BodyType<CreateAssessmentRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createAssessment(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateAssessmentMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createAssessment>>
+>;
+export type CreateAssessmentMutationBody = BodyType<CreateAssessmentRequest>;
+export type CreateAssessmentMutationError = ErrorType<unknown>;
+
+export const useCreateAssessment = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createAssessment>>,
+    TError,
+    { data: BodyType<CreateAssessmentRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createAssessment>>,
+  TError,
+  { data: BodyType<CreateAssessmentRequest> },
+  TContext
+> => {
+  return useMutation(getCreateAssessmentMutationOptions(options));
+};
+
+/**
+ * Student submits answers to all questions in an assessment. MCQ questions are auto-graded immediately. Open questions receive scoreAwarded null pending teacher grading.
+
+ */
+export const getSubmitAssessmentResponseUrl = (id: string) => {
+  return `/api/assessments/${id}/respond`;
+};
+
+export const submitAssessmentResponse = async (
+  id: string,
+  submitResponsesRequest: SubmitResponsesRequest,
+  options?: RequestInit,
+): Promise<SubmitResponsesResult> => {
+  return customFetch<SubmitResponsesResult>(
+    getSubmitAssessmentResponseUrl(id),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(submitResponsesRequest),
+    },
+  );
+};
+
+export const getSubmitAssessmentResponseMutationOptions = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof submitAssessmentResponse>>,
+    TError,
+    { id: string; data: BodyType<SubmitResponsesRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof submitAssessmentResponse>>,
+  TError,
+  { id: string; data: BodyType<SubmitResponsesRequest> },
+  TContext
+> => {
+  const mutationKey = ["submitAssessmentResponse"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof submitAssessmentResponse>>,
+    { id: string; data: BodyType<SubmitResponsesRequest> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return submitAssessmentResponse(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SubmitAssessmentResponseMutationResult = NonNullable<
+  Awaited<ReturnType<typeof submitAssessmentResponse>>
+>;
+export type SubmitAssessmentResponseMutationBody =
+  BodyType<SubmitResponsesRequest>;
+export type SubmitAssessmentResponseMutationError = ErrorType<NotFound>;
+
+export const useSubmitAssessmentResponse = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof submitAssessmentResponse>>,
+    TError,
+    { id: string; data: BodyType<SubmitResponsesRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof submitAssessmentResponse>>,
+  TError,
+  { id: string; data: BodyType<SubmitResponsesRequest> },
+  TContext
+> => {
+  return useMutation(getSubmitAssessmentResponseMutationOptions(options));
+};
+
+/**
+ * Returns structured pilot impact data for all students across all pilot schools. Used to generate the CSV and HTML-print report.
+
+ */
+export const getGetPilotReportDataUrl = () => {
+  return `/api/pilot/report`;
+};
+
+export const getPilotReportData = async (
+  options?: RequestInit,
+): Promise<PilotReportData> => {
+  return customFetch<PilotReportData>(getGetPilotReportDataUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetPilotReportDataQueryKey = () => {
+  return [`/api/pilot/report`] as const;
+};
+
+export const getGetPilotReportDataQueryOptions = <
+  TData = Awaited<ReturnType<typeof getPilotReportData>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getPilotReportData>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetPilotReportDataQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getPilotReportData>>
+  > = ({ signal }) => getPilotReportData({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getPilotReportData>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetPilotReportDataQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getPilotReportData>>
+>;
+export type GetPilotReportDataQueryError = ErrorType<unknown>;
+
+export function useGetPilotReportData<
+  TData = Awaited<ReturnType<typeof getPilotReportData>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getPilotReportData>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetPilotReportDataQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Downloads the pilot report as a UTF-8 CSV file with BOM.
+ */
+export const getDownloadPilotReportCsvUrl = () => {
+  return `/api/pilot/report/csv`;
+};
+
+export const downloadPilotReportCsv = async (
+  options?: RequestInit,
+): Promise<string> => {
+  return customFetch<string>(getDownloadPilotReportCsvUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getDownloadPilotReportCsvQueryKey = () => {
+  return [`/api/pilot/report/csv`] as const;
+};
+
+export const getDownloadPilotReportCsvQueryOptions = <
+  TData = Awaited<ReturnType<typeof downloadPilotReportCsv>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof downloadPilotReportCsv>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getDownloadPilotReportCsvQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof downloadPilotReportCsv>>
+  > = ({ signal }) => downloadPilotReportCsv({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof downloadPilotReportCsv>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type DownloadPilotReportCsvQueryResult = NonNullable<
+  Awaited<ReturnType<typeof downloadPilotReportCsv>>
+>;
+export type DownloadPilotReportCsvQueryError = ErrorType<unknown>;
+
+export function useDownloadPilotReportCsv<
+  TData = Awaited<ReturnType<typeof downloadPilotReportCsv>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof downloadPilotReportCsv>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getDownloadPilotReportCsvQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Returns a print-ready HTML page containing the full pilot impact report. Bilingual French primary, English section headers.
+
+ */
+export const getGetPilotReportHtmlUrl = () => {
+  return `/api/pilot/report/print`;
+};
+
+export const getPilotReportHtml = async (
+  options?: RequestInit,
+): Promise<string> => {
+  return customFetch<string>(getGetPilotReportHtmlUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetPilotReportHtmlQueryKey = () => {
+  return [`/api/pilot/report/print`] as const;
+};
+
+export const getGetPilotReportHtmlQueryOptions = <
+  TData = Awaited<ReturnType<typeof getPilotReportHtml>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getPilotReportHtml>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetPilotReportHtmlQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getPilotReportHtml>>
+  > = ({ signal }) => getPilotReportHtml({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getPilotReportHtml>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetPilotReportHtmlQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getPilotReportHtml>>
+>;
+export type GetPilotReportHtmlQueryError = ErrorType<unknown>;
+
+export function useGetPilotReportHtml<
+  TData = Awaited<ReturnType<typeof getPilotReportHtml>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getPilotReportHtml>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetPilotReportHtmlQueryOptions(options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

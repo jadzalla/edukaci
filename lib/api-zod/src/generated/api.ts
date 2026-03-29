@@ -275,3 +275,131 @@ export const GetFlaggedSessionsResponseItem = zod.object({
 export const GetFlaggedSessionsResponse = zod.array(
   GetFlaggedSessionsResponseItem,
 );
+
+/**
+ * Generates BEPC-format or formative assessment questions for a given competence using Claude. Returns both structured JSON (for in-app use) and Markdown (for teacher export/print). Does NOT save to DB — the caller decides whether to persist via POST /assessments.
+
+ */
+export const generateAssessmentQuestionsBodyQuestionCountDefault = 5;
+export const generateAssessmentQuestionsBodyQuestionCountMax = 10;
+
+export const GenerateAssessmentQuestionsBody = zod.object({
+  competenceId: zod.string(),
+  type: zod.enum(["bepc", "formative"]),
+  questionCount: zod
+    .number()
+    .min(1)
+    .max(generateAssessmentQuestionsBodyQuestionCountMax)
+    .default(generateAssessmentQuestionsBodyQuestionCountDefault),
+  teacherId: zod.string().uuid().nullish(),
+  className: zod.string().nullish(),
+});
+
+export const GenerateAssessmentQuestionsResponse = zod.object({
+  competenceId: zod.string(),
+  competenceLibelle: zod.string(),
+  subject: zod.string(),
+  type: zod.string(),
+  totalPoints: zod.number(),
+  questions: zod.array(
+    zod.object({
+      id: zod.string().uuid(),
+      type: zod.enum(["open", "mcq"]),
+      question: zod.string(),
+      choices: zod.array(zod.string()).nullish(),
+      correctAnswer: zod.string(),
+      explanation: zod.string(),
+      competenceId: zod.string(),
+      leconId: zod.string().nullish(),
+      maxScore: zod.number(),
+      bepcFormat: zod.boolean(),
+    }),
+  ),
+  markdownText: zod.string(),
+});
+
+/**
+ * Persists a generated assessment to the DB.
+ */
+export const CreateAssessmentBody = zod.object({
+  type: zod.enum(["pre_pilot", "post_pilot", "formative"]),
+  subject: zod.string(),
+  competenceId: zod.string().nullish(),
+  createdByTeacherId: zod.string().uuid().nullish(),
+  className: zod.string().nullish(),
+  markdownText: zod.string().nullish(),
+  questions: zod.array(
+    zod.object({
+      id: zod.string().uuid(),
+      type: zod.enum(["open", "mcq"]),
+      question: zod.string(),
+      choices: zod.array(zod.string()).nullish(),
+      correctAnswer: zod.string(),
+      explanation: zod.string(),
+      competenceId: zod.string(),
+      leconId: zod.string().nullish(),
+      maxScore: zod.number(),
+      bepcFormat: zod.boolean(),
+    }),
+  ),
+});
+
+/**
+ * Student submits answers to all questions in an assessment. MCQ questions are auto-graded immediately. Open questions receive scoreAwarded null pending teacher grading.
+
+ */
+export const SubmitAssessmentResponseParams = zod.object({
+  id: zod.coerce.string().uuid(),
+});
+
+export const SubmitAssessmentResponseBody = zod.object({
+  studentId: zod.string().uuid(),
+  responses: zod.array(
+    zod.object({
+      questionId: zod.string().uuid(),
+      responseText: zod.string(),
+    }),
+  ),
+});
+
+export const SubmitAssessmentResponseResponse = zod.object({
+  assessmentId: zod.string().uuid(),
+  studentId: zod.string().uuid(),
+  results: zod.array(
+    zod.object({
+      questionId: zod.string().uuid(),
+      scoreAwarded: zod.number().nullish(),
+      maxScore: zod.number(),
+      isCorrect: zod.boolean().nullish(),
+      explanation: zod.string(),
+    }),
+  ),
+  totalScored: zod.number(),
+  totalPossibleAutoGraded: zod.number(),
+  pendingManualGrading: zod.number(),
+});
+
+/**
+ * Returns structured pilot impact data for all students across all pilot schools. Used to generate the CSV and HTML-print report.
+
+ */
+export const GetPilotReportDataResponse = zod.object({
+  generatedAt: zod.coerce.date(),
+  totalStudents: zod.number(),
+  studentsWithBothScores: zod.number(),
+  studentsWithGender: zod.number(),
+  averageDelta: zod.number().nullish(),
+  averageDeltaF: zod.number().nullish(),
+  averageDeltaM: zod.number().nullish(),
+  rows: zod.array(
+    zod.object({
+      studentId: zod.string().uuid(),
+      fullName: zod.string(),
+      schoolName: zod.string(),
+      gender: zod.string().nullish(),
+      preScore: zod.number().nullish(),
+      postScore: zod.number().nullish(),
+      delta: zod.number().nullish(),
+    }),
+  ),
+});

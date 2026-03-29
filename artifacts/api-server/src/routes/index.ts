@@ -6,6 +6,8 @@ import teachersWorkspaceRouter from "./teachersWorkspace";
 import tutorRouter from "./tutor";
 import tpRouter from "./tp";
 import simRouter from "./sim";
+import assessmentsRouter from "./assessments";
+import pilotReportRouter from "./pilotReport";
 
 const router = Router();
 
@@ -16,5 +18,7 @@ router.use("/teachers", teachersWorkspaceRouter);
 router.use("/tutor", tutorRouter);
 router.use("/tp", tpRouter);
 router.use("/tp", simRouter);
+router.use("/assessments", assessmentsRouter);
+router.use("/pilot", pilotReportRouter);
 
 export default router;

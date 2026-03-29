@@ -6,6 +6,7 @@ export const students = pgTable("students", {
   fullName: text("full_name").notNull(),
   schoolId: uuid("school_id").references(() => schools.id).notNull(),
   grade: text("grade").notNull().default("3eme"),
+  gender: text("gender"), // "F" | "M" | null — nullable, set at enrollment
   parentPhone: text("parent_phone"),
   parentWhatsappConsent: boolean("parent_whatsapp_consent").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
