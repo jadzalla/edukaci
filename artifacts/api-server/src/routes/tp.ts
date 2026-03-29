@@ -34,7 +34,13 @@ router.post("/start", async (req, res) => {
   const { studentId, tpFicheId } = body.data;
 
   try {
-    const ctx = await buildTpContext(studentId, tpFicheId, "prediction");
+    let ctx;
+    try {
+      ctx = await buildTpContext(studentId, tpFicheId, "prediction");
+    } catch (notFound) {
+      res.status(404).json({ error: (notFound as Error).message });
+      return;
+    }
     const systemPromptText = assembleTpSystemPrompt(ctx);
 
     const [session] = await db

@@ -26,7 +26,13 @@ router.post("/start", async (req, res) => {
   const { studentId, leconId } = body.data;
 
   try {
-    const ctx = await buildTutorContext(studentId, leconId);
+    let ctx;
+    try {
+      ctx = await buildTutorContext(studentId, leconId);
+    } catch (notFound) {
+      res.status(404).json({ error: (notFound as Error).message });
+      return;
+    }
     const systemPromptText = assembleTutorSystemPrompt(ctx);
 
     const [lecon] = await db
