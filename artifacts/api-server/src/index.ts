@@ -1,3 +1,21 @@
+/*
+ * wa-sqlite WAL CONFIGURATION — environment-branched, wired from Stage 1
+ *
+ * Dev (Replit preview):   non-WAL fallback
+ *   SharedArrayBuffer is blocked in Replit's iframe context.
+ *   wa-sqlite falls back to single-threaded mode automatically.
+ *
+ * Production (Railway EU): WAL mode
+ *   COOP/COEP headers active. App is top-level document.
+ *   SharedArrayBuffer available. Full WAL performance.
+ *
+ * Capacitor/Android:      WAL mode
+ *   Android WebView grants SharedArrayBuffer by default.
+ *
+ * Branch via: process.env.NODE_ENV
+ * Do not revisit this configuration in later stages.
+ */
+
 import app from "./app";
 import { logger } from "./lib/logger";
 

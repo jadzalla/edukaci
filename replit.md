@@ -1,8 +1,10 @@
-# Workspace
+# Edukaci — AI Tutoring Platform for Côte d'Ivoire
 
-## Overview
+## Project Overview
 
-pnpm workspace monorepo using TypeScript. Each package manages its own dependencies.
+**Edukaci** is a Socratic AI tutoring platform for 3ème BEPC students in Côte d'Ivoire (Ivory Coast), aligned to the **DPFC APC curriculum** (Direction des Programmes, de la Formation et de la Communication — Approche Par Compétences). Covers Mathématiques, Physique-Chimie (PC), and SVT.
+
+Production target: **Railway EU (Belgium/GCP)** for ARTCI Loi n°2013-450 compliance. Mobile delivery via **Capacitor/Android PWA** with offline-first wa-sqlite storage.
 
 ## Stack
 
@@ -19,78 +21,146 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 ## Structure
 
 ```text
-artifacts-monorepo/
+edukaci/
 ├── artifacts/              # Deployable applications
-│   └── api-server/         # Express API server
+│   └── api-server/         # Express API server (port 8080 dev)
 ├── lib/                    # Shared libraries
 │   ├── api-spec/           # OpenAPI spec + Orval codegen config
 │   ├── api-client-react/   # Generated React Query hooks
 │   ├── api-zod/            # Generated Zod schemas from OpenAPI
 │   └── db/                 # Drizzle ORM schema + DB connection
 ├── scripts/                # Utility scripts (single workspace package)
-│   └── src/                # Individual .ts scripts, run via `pnpm --filter @workspace/scripts run <script>`
-├── pnpm-workspace.yaml     # pnpm workspace (artifacts/*, lib/*, lib/integrations/*, scripts)
-├── tsconfig.base.json      # Shared TS options (composite, bundler resolution, es2022)
-├── tsconfig.json           # Root TS project references
-└── package.json            # Root package with hoisted devDeps
+│   └── src/
+│       └── seed.ts         # Full DPFC APC curriculum seed
+├── railway.json            # Railway EU deployment config
+├── .env.example            # Environment variable template
+├── pnpm-workspace.yaml     # pnpm workspace + security catalog
+├── tsconfig.base.json      # Shared TS options (composite, bundler, es2022)
+└── tsconfig.json           # Root TS project references
+```
+
+## Stage 1 — Completed ✅
+
+### Curriculum Data Model (11 Drizzle tables)
+
+**`lib/db/src/schema/`**
+- `schools.ts` — school registry (name, type, city, district)
+- `users.ts` — students, teachers, teacher-student links
+- `curriculum.ts` — competences, leçons, competencePrerequisites, hintBanks, tpFiches
+- `sessions.ts` — masteryScores, sessions (tutor + TP supervisor modes)
+
+Key design choices:
+- Competence IDs are human-readable strings: `CI-MATHS-3E-C01`, `CI-PC-3E-C01`, etc.
+- Leçon IDs: `CI-MATHS-3E-C01-L01` through `-L06`, etc.
+- `sessionOpener` field on leçons: first AI message pre-seeded from DPFC situation — students never see a blank box
+- `hintBanks` stores 4-level Socratic hints (level 1 = guiding question, level 4 = near-direct scaffold)
+- `tpFiches` stores three-phase TP supervisor prompts (prediction/observation/analyse) + PhET sim URL
+- `customSimRequired = true` for SVT TP (no PhET equivalent — custom HTML5 sim needed in Stage 3)
+
+### API Endpoints (6 routes, OpenAPI-first)
+
+`lib/api-spec/openapi.yaml` → codegen → `@workspace/api-zod`
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/healthz` | Health check |
+| GET | `/api/curriculum/competences?subject=` | List competences (optional subject filter) |
+| GET | `/api/curriculum/competences/:id` | Competence detail + leçons + prerequisites |
+| GET | `/api/curriculum/lecons/:id` | Full leçon with sessionOpener, habiletés, hints |
+| GET | `/api/curriculum/tp-fiches?subject=` | List TP fiches with PhET sim info |
+| GET | `/api/teachers/:id/dashboard-data` | Teacher dashboard (student count, quickPick leçons) |
+
+### Seeded Curriculum Data
+
+**Mathématiques 3ème — 3 compétences, 8 leçons:**
+- CI-MATHS-3E-C01: Calculs algébriques et fonctions (6 leçons including CI contexts: kermesse Daloa, ferme Foula, terrain Angré, cars Attécoubé, jus Abengourou, sonorisation Korhogo)
+- CI-MATHS-3E-C02: Organisation et traitement de données (1 leçon)
+- CI-MATHS-3E-C03: Géométrie — Triangle rectangle et trigonométrie (cerf-volant Angré)
+- Prerequisite: C03 requires C01 (Thalès/trig uses algebra)
+- Hint bank: CI-MATHS-3E-C01-L05 (systèmes d'équations) with 4 Socratic levels
+
+**Physique-Chimie 3ème — 4 compétences, 1 leçon:**
+- CI-PC-3E-C01 through C04 (Optique, Mécanique, Électricité, Chimie)
+- TP fiches with PhET sims: Lentilles (Geometric Optics), Masse/poids (Gravity and Orbits)
+
+**SVT 3ème — 4 compétences, 1 leçon:**
+- CI-SVT-3E-C01 through C04 (Nutrition, Reproduction/VIH, Sols, Dégradation sols)
+- CI-SVT-3E-C02-L02: L'infection due au VIH (contexte Bondoukou, sensible et adapté)
+- TP fiche SVT: customSimRequired=true, customSimHtml=null (Stage 3 will generate)
+
+### Infrastructure
+
+- **COOP/COEP middleware**: conditional `process.env.NODE_ENV === "production"` — enables SharedArrayBuffer for wa-sqlite WAL on Railway/Capacitor without breaking Replit dev preview (iframe blocks SAB)
+- **wa-sqlite strategy**: non-WAL fallback in dev, WAL mode in production/Capacitor (branching via NODE_ENV)
+- **`railway.json`**: Nixpacks builder, `pnpm --filter @workspace/api-server run start` deploy command
+- **`.env.example`**: DATABASE_URL, ANTHROPIC_API_KEY, NODE_ENV, APP_URL
+
+## Key Commands
+
+```bash
+# Codegen (OpenAPI → Zod schemas + React Query hooks)
+pnpm --filter @workspace/api-spec run codegen
+
+# Database
+pnpm --filter @workspace/db run push        # apply schema changes
+pnpm --filter @workspace/db run build       # rebuild .d.ts declarations
+pnpm --filter @workspace/db run typecheck   # check types
+
+# Seed
+pnpm --filter @workspace/scripts run seed
+
+# API server
+pnpm --filter @workspace/api-server run dev        # dev with hot-reload
+pnpm --filter @workspace/api-server run typecheck  # type check
+
+# lib/api-zod
+pnpm --filter @workspace/api-zod run build         # rebuild after codegen
 ```
 
 ## TypeScript & Composite Projects
 
-Every package extends `tsconfig.base.json` which sets `composite: true`. The root `tsconfig.json` lists all packages as project references. This means:
+Every package extends `tsconfig.base.json` which uses `moduleResolution: bundler` and `module: esnext`. The root `tsconfig.json` lists all packages as project references.
 
-- **Always typecheck from the root** — run `pnpm run typecheck` (which runs `tsc --build --emitDeclarationOnly`). This builds the full dependency graph so that cross-package imports resolve correctly. Running `tsc` inside a single package will fail if its dependencies haven't been built yet.
-- **`emitDeclarationOnly`** — we only emit `.d.ts` files during typecheck; actual JS bundling is handled by esbuild/tsx/vite...etc, not `tsc`.
-- **Project references** — when package A depends on package B, A's `tsconfig.json` must list B in its `references` array. `tsc --build` uses this to determine build order and skip up-to-date packages.
-
-## Root Scripts
-
-- `pnpm run build` — runs `typecheck` first, then recursively runs `build` in all packages that define it
-- `pnpm run typecheck` — runs `tsc --build --emitDeclarationOnly` using project references
+**Important**: After modifying schema files in `lib/db`, run `pnpm --filter @workspace/db run build` before running `pnpm --filter @workspace/api-server run typecheck`. The api-server uses project references which look at the `dist/*.d.ts` declarations.
 
 ## Packages
 
 ### `artifacts/api-server` (`@workspace/api-server`)
 
-Express 5 API server. Routes live in `src/routes/` and use `@workspace/api-zod` for request and response validation and `@workspace/db` for persistence.
+Express 5 API server. Routes in `src/routes/`:
+- `index.ts` — mounts all sub-routers
+- `health.ts` — `GET /api/healthz`
+- `curriculum.ts` — `/api/curriculum/*` (competences, leçons, tp-fiches)
+- `teachers.ts` — `/api/teachers/:id/dashboard-data`
 
-- Entry: `src/index.ts` — reads `PORT`, starts Express
-- App setup: `src/app.ts` — mounts CORS, JSON/urlencoded parsing, routes at `/api`
-- Routes: `src/routes/index.ts` mounts sub-routers; `src/routes/health.ts` exposes `GET /health` (full path: `/api/health`)
-- Depends on: `@workspace/db`, `@workspace/api-zod`
-- `pnpm --filter @workspace/api-server run dev` — run the dev server
-- `pnpm --filter @workspace/api-server run build` — production esbuild bundle (`dist/index.cjs`)
-- Build bundles an allowlist of deps (express, cors, pg, drizzle-orm, zod, etc.) and externalizes the rest
+COOP/COEP headers applied in `src/app.ts` (production-only).
+wa-sqlite comment in `src/index.ts` — do not modify.
 
 ### `lib/db` (`@workspace/db`)
 
-Database layer using Drizzle ORM with PostgreSQL. Exports a Drizzle client instance and schema models.
-
-- `src/index.ts` — creates a `Pool` + Drizzle instance, exports schema
-- `src/schema/index.ts` — barrel re-export of all models
-- `src/schema/<modelname>.ts` — table definitions with `drizzle-zod` insert schemas (no models definitions exist right now)
-- `drizzle.config.ts` — Drizzle Kit config (requires `DATABASE_URL`, automatically provided by Replit)
-- Exports: `.` (pool, db, schema), `./schema` (schema only)
-
-Production migrations are handled by Replit when publishing. In development, we just use `pnpm --filter @workspace/db run push`, and we fallback to `pnpm --filter @workspace/db run push-force`.
+- `src/index.ts` — creates Pool + Drizzle instance, exports `db`, `pool`, and schema
+- `src/schema/index.ts` — barrel re-export of all 4 domain files
+- Exports: `.` (db, pool, schema) and `./schema` (schema only, for seeds/migrations)
 
 ### `lib/api-spec` (`@workspace/api-spec`)
 
-Owns the OpenAPI 3.1 spec (`openapi.yaml`) and the Orval config (`orval.config.ts`). Running codegen produces output into two sibling packages:
-
-1. `lib/api-client-react/src/generated/` — React Query hooks + fetch client
-2. `lib/api-zod/src/generated/` — Zod schemas
-
-Run codegen: `pnpm --filter @workspace/api-spec run codegen`
+Source of truth for all API contracts (`openapi.yaml`). Orval config produces output to:
+1. `lib/api-client-react/src/generated/` — React Query hooks
+2. `lib/api-zod/src/generated/` — Zod schemas (named `{OperationId}Response`, `{OperationId}Params`)
 
 ### `lib/api-zod` (`@workspace/api-zod`)
 
-Generated Zod schemas from the OpenAPI spec (e.g. `HealthCheckResponse`). Used by `api-server` for response validation.
-
-### `lib/api-client-react` (`@workspace/api-client-react`)
-
-Generated React Query hooks and fetch client from the OpenAPI spec (e.g. `useHealthCheck`, `healthCheck`).
+Generated Zod schemas. Barrel at `src/index.ts` re-exports everything from `./generated/api` and `./generated/types`. Used by api-server for response validation.
 
 ### `scripts` (`@workspace/scripts`)
 
-Utility scripts package. Each script is a `.ts` file in `src/` with a corresponding npm script in `package.json`. Run scripts via `pnpm --filter @workspace/scripts run <script>`. Scripts can import any workspace package (e.g., `@workspace/db`) by adding it as a dependency in `scripts/package.json`.
+- `seed.ts` — imports `{ db, pool }` from `@workspace/db` (never import drizzle-orm directly)
+- Run: `pnpm --filter @workspace/scripts run seed`
+
+## Stage 2 — Next Steps
+
+- Claude AI integration (Anthropic SDK) — Socratic tutor system prompt, TP supervisor modes
+- Session management — start/end sessions, conversation history persistence
+- Mastery score calculation — post-session score update, threshold detection
+- Student-facing API routes — `/api/sessions/*`, `/api/students/:id/progress`
+- WhatsApp parent notification via Orange CI SMS gateway

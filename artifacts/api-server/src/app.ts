@@ -25,6 +25,17 @@ app.use(
     },
   }),
 );
+// COOP/COEP headers — enables SharedArrayBuffer for wa-sqlite WAL mode
+// Effective in: Railway EU production, Capacitor/Android
+// NOT effective in: Replit dev preview (iframe context — use wa-sqlite non-WAL fallback)
+app.use((_req, res, next) => {
+  if (process.env.NODE_ENV === "production") {
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+  }
+  next();
+});
+
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));

@@ -1,15 +1,14 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
 servers:
   - url: /api
-    description: Base API path
 tags:
   - name: health
-    description: Health operations
+  - name: curriculum
+  - name: teachers
+
 paths:
   /healthz:
     get:
@@ -24,6 +23,132 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /curriculum/competences:
+    get:
+      operationId: listCompetences
+      tags: [curriculum]
+      summary: List competences
+      description: Returns all competences, optionally filtered by subject
+      parameters:
+        - name: subject
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [MATHS, PC, SVT]
+      responses:
+        "200":
+          description: List of competences
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CompetenceSummary"
+
+  /curriculum/competences/{id}:
+    get:
+      operationId: getCompetence
+      tags: [curriculum]
+      summary: Get competence detail
+      description: Returns a competence with its leçons and prerequisites
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Competence detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompetenceDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
+  /curriculum/lecons/{id}:
+    get:
+      operationId: getLecon
+      tags: [curriculum]
+      summary: Get leçon detail
+      description: Returns a leçon with full APC content
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Leçon detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeconDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
+  /curriculum/tp-fiches:
+    get:
+      operationId: listTpFiches
+      tags: [curriculum]
+      summary: List TP fiches
+      description: Returns TP fiches, optionally filtered by subject
+      parameters:
+        - name: subject
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PC, SVT]
+      responses:
+        "200":
+          description: List of TP fiches
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TpFiche"
+
+  /teachers/{id}/dashboard-data:
+    get:
+      operationId: getTeacherDashboard
+      tags: [teachers]
+      summary: Get teacher dashboard data
+      description: Returns teacher profile, class counts, and quick-pick leçon options
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Teacher dashboard data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeacherDashboard"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +156,181 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    NotFound:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+
+    HabileteContenu:
+      type: object
+      properties:
+        habilete:
+          type: string
+        contenu:
+          type: string
+      required: [habilete, contenu]
+
+    CompetenceSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        libelle:
+          type: string
+        domaine:
+          type: string
+        subject:
+          type: string
+        leconCount:
+          type: integer
+      required: [id, libelle, domaine, subject, leconCount]
+
+    LeconSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        leconNumero:
+          type: integer
+        leconTitre:
+          type: string
+        sessionOpener:
+          type: string
+          nullable: true
+      required: [id, leconNumero, leconTitre]
+
+    CompetenceDetail:
+      type: object
+      properties:
+        id:
+          type: string
+        libelle:
+          type: string
+        domaine:
+          type: string
+        subject:
+          type: string
+        masteryThreshold:
+          type: integer
+        lecons:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeconSummary"
+        prerequisites:
+          type: array
+          items:
+            type: string
+      required: [id, libelle, domaine, subject, masteryThreshold, lecons, prerequisites]
+
+    LeconDetail:
+      type: object
+      properties:
+        id:
+          type: string
+        competenceId:
+          type: string
+        leconNumero:
+          type: integer
+        leconTitre:
+          type: string
+        theme:
+          type: string
+        situationApprentissage:
+          type: string
+        sessionOpener:
+          type: string
+          nullable: true
+        habilitesContenus:
+          type: array
+          items:
+            $ref: "#/components/schemas/HabileteContenu"
+        criteresEvaluation:
+          type: array
+          items:
+            type: string
+        ressources:
+          type: array
+          items:
+            type: string
+      required: [id, competenceId, leconNumero, leconTitre, theme,
+                 situationApprentissage, habilitesContenus,
+                 criteresEvaluation, ressources]
+
+    TpFiche:
+      type: object
+      properties:
+        id:
+          type: string
+        subject:
+          type: string
+        titre:
+          type: string
+        objectif:
+          type: string
+        phetSimName:
+          type: string
+          nullable: true
+        phetSimUrl:
+          type: string
+          nullable: true
+        customSimRequired:
+          type: boolean
+        phases:
+          type: object
+          properties:
+            prediction:
+              type: string
+            observation:
+              type: string
+            analyse:
+              type: string
+          required: [prediction, observation, analyse]
+      required: [id, subject, titre, objectif, customSimRequired, phases]
+
+    QuickPickOption:
+      type: object
+      properties:
+        leconId:
+          type: string
+        leconTitre:
+          type: string
+        competenceId:
+          type: string
+        subject:
+          type: string
+        lastUsed:
+          type: string
+          format: date-time
+          nullable: true
+      required: [leconId, leconTitre, competenceId, subject]
+
+    TeacherDashboard:
+      type: object
+      properties:
+        teacherId:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        schoolName:
+          type: string
+        subjectAssignments:
+          type: array
+          items:
+            type: string
+        classAssignments:
+          type: array
+          items:
+            type: string
+        studentCount:
+          type: integer
+        quickPickOptions:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuickPickOption"
+      required: [teacherId, fullName, schoolName, subjectAssignments,
+                 classAssignments, studentCount, quickPickOptions]
