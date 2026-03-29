@@ -1,0 +1,74 @@
+I have most of these in context already. Let me grab the one missing piece.
+
+Here's the complete picture — everything needed to write the revised prompt precisely.
+
+File 1 — lib/api-spec/openapi.yaml (current state)
+
+One path defined. All new curriculum endpoints are additions here.
+
+openapi: 3.1.0
+info:
+  title: Api
+  version: 0.1.0
+servers:
+  - url: /api
+tags:
+  - name: health
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required: [status]
+File 2 — lib/db/src/schema/index.ts (current state)
+
+The barrel is completely empty. No tables defined yet.
+
+// Export your models here. Add one export per file
+export {}
+Drizzle Kit is already wired to this file via lib/db/drizzle.config.ts — it points to ./src/schema/index.ts. The push command is pnpm --filter @workspace/db run push. New domain schema files go in lib/db/src/schema/ and are re-exported from this barrel.
+
+File 3 — artifacts/api-server/src/ route structure
+
+src/
+├── app.ts              — Express setup. Mounts CORS, pino-http, JSON parsing, then router at /api
+├── index.ts            — Reads PORT env var, calls app.listen()
+├── lib/
+│   └── logger.ts       — Pino singleton. Use req.log inside handlers, logger elsewhere
+└── routes/
+    ├── index.ts        — Barrel. Mounts sub-routers via router.use(subRouter)
+    └── health.ts       — Pattern to follow (shown below)
+routes/health.ts — the canonical pattern:
+
+import { Router, type IRouter } from "express";
+import { HealthCheckResponse } from "@workspace/api-zod";  // generated Zod schema
+const router: IRouter = Router();
+router.get("/healthz", (_req, res) => {
+  const data = HealthCheckResponse.parse({ status: "ok" });  // validate with generated schema
+  res.json(data);
+});
+export default router;
+New routers follow this exact pattern: import generated Zod schemas from @workspace/api-zod, validate with .parse(), log with req.log, export the router, mount it in routes/index.ts.
+
+Additional constraints the revised prompt must observe:
+
+Catalog-pinned deps — drizzle-orm, zod, tsx, @types/node are already in the catalog. New packages added to @workspace/db or @workspace/scripts should use catalog: for these; specify exact semver only for packages not yet in the catalog.
+Seed script entry point — scripts/package.json currently has only a hello script. The seed needs a new entry: "seed": "tsx ./src/seed.ts". The @workspace/db dependency also needs to be added to scripts/package.json since scripts don't inherit workspace deps implicitly.
+Schema push command — pnpm --filter @workspace/db run push (not push-force — use push-force only if push fails due to destructive change warnings during development).
+Codegen command — pnpm --filter @workspace/api-spec run codegen — must be run after any OpenAPI spec change, before the route handlers are written.
+No db/ directory at project root — all DB work lives inside lib/db/.
+railway.json start command — pnpm --filter @workspace/api-server run start.
+That's everything. Hand this to whoever is rewriting the prompt and the revised Stage 1 instruction should be precise enough to execute cleanly in one pass.
