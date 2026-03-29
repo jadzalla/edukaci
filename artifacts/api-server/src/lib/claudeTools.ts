@@ -3,27 +3,21 @@ import { db } from "@workspace/db";
 import { masteryScores, hintBanks, sessions } from "@workspace/db/schema";
 import { eq, and } from "drizzle-orm";
 
-// ─── TOOL DEFINITIONS ─────────────────────────────────────────────────────────
-// Passed to every Claude API call. Both tutor and TP supervisor modes use the
-// same tool set — behavior is constrained by the system prompt, not tool access.
-
 export const edukaci_tools: Tool[] = [
   {
     name: "update_mastery_score",
     description:
-      "Met à jour le score de maîtrise de l'élève sur la leçon en cours quand il démontre une compréhension claire d'un concept ou d'une habilité. Utilise uniquement quand la compréhension est évidente, pas par anticipation.",
+      "Met à jour le score de maîtrise de l'élève sur la leçon en cours quand il démontre une compréhension claire d'un concept. Utilise uniquement quand la compréhension est évidente.",
     input_schema: {
       type: "object" as const,
       properties: {
         increment: {
           type: "number",
-          description:
-            "Points à ajouter au score actuel. Entre 5 et 15 selon la profondeur de la compréhension démontrée. 5 = reconnaissance basique, 15 = maîtrise d'un critère d'évaluation complet.",
+          description: "Points à ajouter (5–15). 5 = reconnaissance basique, 15 = maîtrise d'un critère complet.",
         },
         rationale: {
           type: "string",
-          description:
-            "Ce que l'élève a démontré comprendre, en une phrase. Sera enregistré dans la session.",
+          description: "Ce que l'élève a démontré comprendre, en une phrase.",
         },
       },
       required: ["increment", "rationale"],
@@ -32,14 +26,13 @@ export const edukaci_tools: Tool[] = [
   {
     name: "get_hint",
     description:
-      "Récupère un indice du niveau spécifié pour aider un élève bloqué. Utilise seulement après 3 échanges sans progression. Commence par le niveau 1, augmente progressivement.",
+      "Récupère un indice du niveau spécifié pour aider un élève bloqué. Utilise après 3 échanges sans progression. Commence par le niveau 1.",
     input_schema: {
       type: "object" as const,
       properties: {
         level: {
           type: "number",
-          description:
-            "Niveau d'indice : 1 = question Socratique générale, 2 = orientation vers le concept clé, 3 = scaffold partiel, 4 = quasi-direct (dernier recours).",
+          description: "Niveau d'indice (1–4). 1 = question Socratique, 4 = scaffold quasi-direct.",
         },
       },
       required: ["level"],
@@ -48,7 +41,7 @@ export const edukaci_tools: Tool[] = [
   {
     name: "flag_for_teacher",
     description:
-      "Signale cette session au professeur pour une attention particulière. Utilise pour : détresse émotionnelle, comportement préoccupant, blocage persistant malgré tous les indices, ou contenu hors programme détecté.",
+      "Signale cette session au professeur. Utilise pour : détresse émotionnelle, blocage persistant malgré tous les indices, ou contenu hors programme.",
     input_schema: {
       type: "object" as const,
       properties: {
@@ -62,19 +55,12 @@ export const edukaci_tools: Tool[] = [
   },
 ];
 
-// ─── TOOL CALL CONTEXT ────────────────────────────────────────────────────────
-// Passed through to the handler so it can update the correct records.
-
 export interface ToolCallContext {
   sessionId: string;
   studentId: string;
-  leconId: string | null;   // null in TP supervisor mode
-  tpFicheId: string | null; // null in tutor mode
+  leconId: string | null;
+  tpFicheId: string | null;
 }
-
-// ─── TOOL CALL HANDLER ────────────────────────────────────────────────────────
-// Executes a tool call from Claude and returns a result string.
-// The result is fed back to Claude as a tool_result content block.
 
 export async function handleToolCall(
   toolName: string,
@@ -83,8 +69,9 @@ export async function handleToolCall(
 ): Promise<string> {
   switch (toolName) {
     case "update_mastery_score": {
-      const increment = toolInput.increment as number;
-      const rationale = toolInput.rationale as string;
+      const raw = Number(toolInput.increment);
+      const increment = Math.min(Math.max(Math.round(raw), 1), 15);
+      const rationale = String(toolInput.rationale ?? "");
 
       if (!ctx.leconId) return "Score non mis à jour : mode TP (pas de leçon associée).";
 
@@ -122,16 +109,13 @@ export async function handleToolCall(
     }
 
     case "get_hint": {
-      const level = toolInput.level as number;
+      const raw = Number(toolInput.level);
+      const level = Math.min(Math.max(Math.round(raw), 1), 4);
 
-      if (!ctx.leconId)
-        return "Aucun indice disponible en mode TP supervisor.";
+      if (!ctx.leconId) return "Aucun indice disponible en mode TP supervisor.";
 
       const hintBankId = `${ctx.leconId}-H`;
-      const [hintBank] = await db
-        .select()
-        .from(hintBanks)
-        .where(eq(hintBanks.id, hintBankId));
+      const [hintBank] = await db.select().from(hintBanks).where(eq(hintBanks.id, hintBankId));
 
       if (!hintBank) {
         return `Aucune banque d'indices disponible pour cette leçon (${ctx.leconId}). Formule une question Socratique de ton propre chef.`;
@@ -148,16 +132,14 @@ export async function handleToolCall(
     }
 
     case "flag_for_teacher": {
-      const reason = toolInput.reason as string;
+      const reason = String(toolInput.reason ?? "Raison non précisée.");
 
       await db
         .update(sessions)
         .set({ flaggedForTeacher: true, flagReason: reason })
         .where(eq(sessions.id, ctx.sessionId));
 
-      console.warn(
-        `[flag_for_teacher] Session ${ctx.sessionId} flagged: ${reason}`
-      );
+      console.warn(`[flag_for_teacher] Session ${ctx.sessionId}: ${reason}`);
       return `Session signalée au professeur. Raison : ${reason}`;
     }
 

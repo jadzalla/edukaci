@@ -3,10 +3,8 @@ import type { MessageParam } from "@anthropic-ai/sdk/resources/messages";
 
 const client = new Anthropic();
 
-// ─── DIRECT ANSWER DETECTION ─────────────────────────────────────────────────
-// Heuristic patterns indicating Claude gave a direct answer rather than
-// a Socratic scaffold. These are French-language patterns.
-
+// French-language heuristics indicating Claude gave a direct answer.
+// Short-circuit: a response ending with "?" almost certainly passes.
 const DIRECT_ANSWER_PATTERNS = [
   /la\s+r[eé]ponse\s+(est|c'est|sera)\s*[:=]?\s*\d/i,
   /le\s+r[eé]sultat\s+(est|c'est|sera)\s*[:=]?\s*\d/i,
@@ -18,28 +16,15 @@ const DIRECT_ANSWER_PATTERNS = [
   /voici\s+comment\s+résoudre/i,
 ];
 
-// Short-circuit: if the response ends with a question mark, it almost
-// certainly passed the Socratic constraint. Skip the expensive check.
 function endsWithQuestion(text: string): boolean {
-  const trimmed = text.trimEnd();
-  return trimmed.endsWith("?") || trimmed.endsWith("? »") || trimmed.endsWith("?»");
+  const t = text.trimEnd();
+  return t.endsWith("?") || t.endsWith("? »") || t.endsWith("?»");
 }
 
 export function detectDirectAnswer(responseText: string): boolean {
   if (endsWithQuestion(responseText)) return false;
-
-  for (const pattern of DIRECT_ANSWER_PATTERNS) {
-    if (pattern.test(responseText)) return true;
-  }
-
-  return false;
+  return DIRECT_ANSWER_PATTERNS.some((p) => p.test(responseText));
 }
-
-// ─── ESCALATED REGENERATION ───────────────────────────────────────────────────
-// Called when a direct answer is detected. Prepends a violation notice to
-// the system prompt and requests regeneration. Returns the regenerated text.
-// Maximum one retry — if second attempt also fails, log and return the second
-// attempt anyway (better than blocking the student entirely).
 
 export async function regenerateWithEscalation(
   systemPrompt: string,
@@ -76,10 +61,6 @@ ${systemPrompt}`;
   return { text, wasViolation: true };
 }
 
-// ─── VIOLATION LOGGER ─────────────────────────────────────────────────────────
-// Logs violations for system prompt tuning. In Stage 4+, these should
-// be written to a violations table and surfaced in the admin console.
-
 export function logViolation(
   sessionId: string,
   leconId: string | null,
@@ -91,5 +72,4 @@ export function logViolation(
     preview: violatingResponse.slice(0, 200),
     timestamp: new Date().toISOString(),
   });
-  // TODO Stage 4: insert into a socratic_violations table for system prompt tuning
 }
