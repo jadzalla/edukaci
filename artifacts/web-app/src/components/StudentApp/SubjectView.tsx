@@ -87,6 +87,12 @@ export function SubjectView({
         body: JSON.stringify({ competenceId, type: "formative", questionCount: 3 }),
       }).then((r) => r.json());
 
+      // Replace "q1","q2",... with real UUIDs — Zod requires uuid() on the create endpoint
+      const questionsWithUuids = (generated.questions as Array<Record<string, unknown>>).map((q) => ({
+        ...q,
+        id: crypto.randomUUID(),
+      }));
+
       const saved = await fetch(`${apiBase}/assessments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -94,12 +100,22 @@ export function SubjectView({
           type: "formative",
           subject,
           competenceId,
-          questions: generated.questions,
+          questions: questionsWithUuids,
           markdownText: generated.markdownText,
         }),
       }).then((r) => r.json());
 
-      onStartAssessment(saved.assessmentId, libelle, generated.questions);
+      if (!saved.assessmentId || !Array.isArray(saved.questionIds)) {
+        throw new Error("Sauvegarde échouée");
+      }
+
+      // Remap questions to their DB UUIDs so respond endpoint can find them
+      const questionsWithDbIds = questionsWithUuids.map((q, i) => ({
+        ...q,
+        id: saved.questionIds[i] as string,
+      }));
+
+      onStartAssessment(saved.assessmentId as string, libelle, questionsWithDbIds);
     } catch {
       // silent — button becomes active again for retry
     } finally {
