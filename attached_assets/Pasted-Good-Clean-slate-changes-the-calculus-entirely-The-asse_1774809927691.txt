@@ -1,0 +1,15 @@
+Good. Clean slate changes the calculus entirely. The assessment's Problems 2–5 are not conflicts with existing code — they're architectural recommendations about how to structure a greenfield monorepo. That's a different decision, and it needs to be made deliberately before the agent runs.
+Here is the actual decision you're facing:
+
+The core tension
+The assessment is recommending a proper pnpm workspace monorepo with contract-first OpenAPI, codegen pipelines, and scoped packages (@workspace/db, @workspace/api-zod, etc.). That architecture is sound for a production system with multiple packages. It is also significantly more complex to bootstrap via Replit Agent vibe-coding, and it raises the probability of partial execution, path errors, and a broken first commit.
+The original Stage 1 prompt uses a flat Express + TypeScript structure — simpler for the agent to execute reliably, but it accumulates structural debt if you want a proper monorepo later.
+Two options:
+Option A: Flat structure (original prompt, targeted fixes)Option B: Proper monorepo from day 1Schema locationdb/schema.tslib/db/src/schema/ with barrel exportSeed locationdb/seed.tsscripts/src/seed.tsPackage managerFix: pnpmpnpm with workspacesOpenAPI specDefer to Stage 2Wire in Stage 1 as source of truthAgent reliabilityHighLower — more moving partsStructural debtModerate — refactor needed laterNoneStage 1 commit riskLowMedium-high
+My recommendation: Option A with four targeted fixes.
+The monorepo architecture the assessment describes is the right long-term structure, but Replit Agent is not the right tool to bootstrap it. The agent executes best against concrete, linear instructions — it struggles with workspace graph wiring, codegen pipeline setup, and interdependent package configuration. If it partially builds a pnpm workspace and fails mid-way, you have a broken scaffold that's harder to debug than a flat structure.
+Wire the proper monorepo structure manually or in a dedicated scaffolding pass. For Stage 1, keep the flat structure and fix only what will actually break:
+Fix 1 — Package manager: Replace npm with pnpm throughout. railway.json start command becomes pnpm run start (flat, not filtered, since it's a single-app structure at this stage).
+Fix 2 — Missing sessionOpeners: Fill the two null sessionOpeners before the prompt goes in. This is a content task, not an architectural one. Share the leçon details and I'll write them now — same format as the Daloa kermesse opener, grounded in the actual DPFC situation d'apprentissage.
+Fix 3 — OpenAPI spec: Defer to Stage 2. Document the decision explicitly in the prompt so the agent doesn't invent its own validation pattern. Stage 2's Claude tutor endpoint is the right moment to introduce contract-first discipline, since it's the most complex and most critical route.
+Fix 4 — Railway config: Already correct per project spec. No change needed. The assessment's Problem 1 was wrong.

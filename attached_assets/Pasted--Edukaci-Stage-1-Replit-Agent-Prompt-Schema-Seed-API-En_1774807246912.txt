@@ -1,0 +1,1016 @@
+# Edukaci — Stage 1 Replit Agent Prompt
+## Schema + Seed + API + Environment Wiring
+### Paste this in full into Replit Agent to start the build
+
+---
+
+We are building **Edukaci** — a Socratic AI tutoring platform for Côte d'Ivoire,
+aligned to the official DPFC APC curriculum for 3ème (BEPC level).
+Three subjects: Mathématiques, Physique-Chimie, SVT.
+Stack: Express + TypeScript + PostgreSQL + Drizzle ORM + React + Vite.
+
+This is Stage 1. Do not build any UI yet. Build the data foundation and API layer only.
+Commit when all endpoints return clean data.
+
+---
+
+## PART 1 — ENVIRONMENT WIRING (do this first, never revisit)
+
+### 1A. Create `.env.example` at project root
+
+```
+# Edukaci Environment Variables
+# Copy to .env and fill in values. Never commit .env to version control.
+
+DATABASE_URL=postgresql://user:password@host:5432/edukaci
+ANTHROPIC_API_KEY=sk-ant-...
+CINETPAY_API_KEY=
+CINETPAY_SITE_ID=
+NODE_ENV=development
+APP_URL=http://localhost:5000
+```
+
+### 1B. Create `railway.json` at project root
+
+```json
+{
+  "$schema": "https://railway.app/railway.schema.json",
+  "build": {
+    "builder": "NIXPACKS"
+  },
+  "deploy": {
+    "startCommand": "npm run start",
+    "restartPolicyType": "ON_FAILURE",
+    "restartPolicyMaxRetries": 3
+  }
+}
+```
+
+### 1C. Add COOP/COEP middleware to Express
+
+Add this middleware to the Express app. Document clearly that it is
+production-only effective — in Replit's dev preview the app runs inside an
+iframe and the browser blocks SharedArrayBuffer regardless of these headers.
+In production on Railway EU, the app is the top-level document and these
+headers activate wa-sqlite WAL mode correctly.
+
+```typescript
+// COOP/COEP headers — enables SharedArrayBuffer for wa-sqlite WAL mode
+// Effective in: Railway EU production, Capacitor/Android
+// NOT effective in: Replit dev preview (iframe context — use wa-sqlite non-WAL fallback)
+app.use((_req, res, next) => {
+  if (process.env.NODE_ENV === "production") {
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+  }
+  next();
+});
+```
+
+### 1D. Add wa-sqlite environment note as a comment in the main server file
+
+```typescript
+/*
+ * wa-sqlite WAL CONFIGURATION — environment-branched, wired from Stage 1
+ *
+ * Dev (Replit preview):   non-WAL fallback
+ *   SharedArrayBuffer is blocked in Replit's iframe context.
+ *   wa-sqlite falls back to single-threaded mode automatically.
+ *
+ * Production (Railway EU): WAL mode
+ *   COOP/COEP headers active. App is top-level document.
+ *   SharedArrayBuffer available. Full WAL performance.
+ *
+ * Capacitor/Android:      WAL mode
+ *   Android WebView grants SharedArrayBuffer by default.
+ *
+ * Branch via: process.env.NODE_ENV
+ * Do not revisit this configuration in later stages.
+ */
+```
+
+---
+
+## PART 2 — DRIZZLE SCHEMA
+
+Create the complete Drizzle ORM schema in `db/schema.ts`.
+
+```typescript
+import {
+  pgTable, text, integer, boolean, timestamp,
+  uuid, serial, jsonb, pgEnum, unique, primaryKey
+} from "drizzle-orm/pg-core";
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+export const subjectEnum = pgEnum("subject", ["MATHS", "PC", "SVT"]);
+export const difficultyEnum = pgEnum("difficulty", [
+  "debutant", "intermediaire", "avance"
+]);
+export const sessionModeEnum = pgEnum("session_mode", [
+  "tutor", "tp_supervisor"
+]);
+export const tpPhaseEnum = pgEnum("tp_phase", [
+  "prediction", "observation", "analyse"
+]);
+export const schoolTypeEnum = pgEnum("school_type", [
+  "prive", "public", "concession"
+]);
+
+// ─── Schools ─────────────────────────────────────────────────────────────────
+
+export const schools = pgTable("schools", {
+  id: text("id").primaryKey(),           // e.g. "ABJ-PRIVE-001"
+  name: text("name").notNull(),
+  type: schoolTypeEnum("type").notNull(),
+  city: text("city").notNull().default("Abidjan"),
+  district: text("district"),            // e.g. "Cocody", "Yopougon"
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// ─── Students ────────────────────────────────────────────────────────────────
+
+export const students = pgTable("students", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  fullName: text("full_name").notNull(),
+  schoolId: text("school_id").references(() => schools.id),
+  grade: text("grade").notNull().default("3eme"),
+  parentPhone: text("parent_phone"),     // for Phase 2 WhatsApp integration
+  parentWhatsappConsent: boolean("parent_whatsapp_consent").default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// ─── Competences ─────────────────────────────────────────────────────────────
+// Primary curriculum unit. ID format: CI-MATHS-3E-C01
+// One record per APC competence per subject per level.
+
+export const competences = pgTable("competences", {
+  id: text("id").primaryKey(),           // CI-MATHS-3E-C01
+  country: text("country").notNull().default("CI"),
+  subject: subjectEnum("subject").notNull(),
+  level: text("level").notNull().default("3eme"),
+  competenceNumero: integer("competence_numero").notNull(),
+  competenceLibelle: text("competence_libelle").notNull(),
+  domaine: text("domaine").notNull(),
+  sourceDocument: text("source_document"), // e.g. "DPFC Maths 3ème CND 09/2023"
+  masteryThreshold: integer("mastery_threshold").notNull().default(75),
+  difficulty: difficultyEnum("difficulty").notNull().default("intermediaire"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// ─── Leçons ──────────────────────────────────────────────────────────────────
+// Each competence has one or more leçons.
+// ID format: CI-MATHS-3E-C01-L01
+
+export const lecons = pgTable("lecons", {
+  id: text("id").primaryKey(),           // CI-MATHS-3E-C01-L01
+  competenceId: text("competence_id")
+    .notNull()
+    .references(() => competences.id),
+  leconNumero: integer("lecon_numero").notNull(),
+  leconTitre: text("lecon_titre").notNull(),
+  theme: text("theme"),
+  seancesCount: integer("seances_count").notNull().default(1),
+  situationApprentissage: text("situation_apprentissage").notNull(),
+  // EASE OF USE — Innovation 1: Structured session opener
+  // Derived from situationApprentissage. This is the first message Claude
+  // sends to the student at session start — a concrete, locally-grounded
+  // question that eliminates the blank-page problem. Never a generic prompt.
+  // Format: one direct question in French, 1-2 sentences, grounded in the
+  // situation d'apprentissage scenario. Generated by Claude during seed,
+  // stored here so it is available offline without an API call.
+  // Example: "Dans le problème du jus de Bissap et de Gnamancou à Abengourou,
+  // si tu commandes 20 litres en tout, comment représenterais-tu ça avec
+  // deux inconnues ?"
+  sessionOpener: text("session_opener"),
+  // JSONB: array of { habilete: string, contenu: string }
+  habilitesContenus: jsonb("habiletes_contenus").notNull().default([]),
+  // JSONB: array of observable mastery indicator strings
+  criteresEvaluation: jsonb("criteres_evaluation").notNull().default([]),
+  // JSONB: array of resource strings
+  ressources: jsonb("ressources").notNull().default([]),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// ─── Teachers ────────────────────────────────────────────────────────────────
+// EASE OF USE — Innovation 3: Teacher 5-minute onboarding
+// The teacher workspace entry point is: pick a class, pick a subject,
+// pick a topic → receive a ready-to-use APC lesson plan in 5 minutes.
+// This table is the data foundation for that flow.
+// Teachers are not students. They see class-level mastery, not individual PII.
+
+export const teachers = pgTable("teachers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  fullName: text("full_name").notNull(),
+  schoolId: text("school_id")
+    .notNull()
+    .references(() => schools.id),
+  // Subjects this teacher is assigned to — JSONB array of subject enum values
+  // e.g. ["MATHS", "PC"]
+  subjectAssignments: jsonb("subject_assignments").notNull().default([]),
+  // Classes taught — JSONB array of class identifiers e.g. ["3eme A", "3eme B"]
+  classAssignments: jsonb("class_assignments").notNull().default([]),
+  // EASE OF USE: tracks which leçon the teacher last prepared,
+  // so returning teachers resume where they left off (no re-navigation)
+  lastPreparedLeconId: text("last_prepared_lecon_id")
+    .references(() => lecons.id),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// ─── Teacher-Student Links ────────────────────────────────────────────────────
+// Maps which students belong to which teacher's class.
+// Used by the class mastery heatmap and student grouping features.
+
+export const teacherStudents = pgTable(
+  "teacher_students",
+  {
+    teacherId: uuid("teacher_id")
+      .notNull()
+      .references(() => teachers.id),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id),
+    className: text("class_name").notNull(), // e.g. "3ème A"
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.teacherId, t.studentId] }) })
+);
+
+// ─── Competence Prerequisites ─────────────────────────────────────────────────
+
+export const competencePrerequisites = pgTable(
+  "competence_prerequisites",
+  {
+    competenceId: text("competence_id")
+      .notNull()
+      .references(() => competences.id),
+    prerequisiteId: text("prerequisite_id")
+      .notNull()
+      .references(() => competences.id),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.competenceId, t.prerequisiteId] }) })
+);
+
+// ─── Hint Banks ──────────────────────────────────────────────────────────────
+// Pre-generated, tiered hints per leçon for offline fallback.
+
+export const hintBanks = pgTable("hint_banks", {
+  id: serial("id").primaryKey(),
+  leconId: text("lecon_id")
+    .notNull()
+    .references(() => lecons.id),
+  hintLevel: integer("hint_level").notNull(), // 1=most general, 4=most specific
+  hintText: text("hint_text").notNull(),      // in French, 13-14 year old level
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// ─── TP Fiches ───────────────────────────────────────────────────────────────
+// Experimental protocol sheets for PC and SVT.
+// ID format: CI-TP-PC-3E-01
+
+export const tpFiches = pgTable("tp_fiches", {
+  id: text("id").primaryKey(),             // CI-TP-PC-3E-01
+  subject: subjectEnum("subject").notNull(),
+  ficheTitre: text("fiche_titre").notNull(),
+  concept: text("concept").notNull(),
+  leconId: text("lecon_id")
+    .references(() => lecons.id),          // links to curriculum
+  protocolSummary: text("protocol_summary"),
+  // PhET simulation reference (null = custom sim required)
+  phetSimName: text("phet_sim_name"),
+  phetSimUrl: text("phet_sim_url"),
+  phetFrenchAvailable: boolean("phet_french_available").default(false),
+  customSimRequired: boolean("custom_sim_required").default(false),
+  // Stores Claude-generated HTML5 simulation source
+  customSimHtml: text("custom_sim_html"),
+  // Claude TP supervisor system prompt for this fiche
+  claudeTpPrompt: text("claude_tp_prompt"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+// ─── Mastery Scores ──────────────────────────────────────────────────────────
+
+export const masteryScores = pgTable(
+  "mastery_scores",
+  {
+    id: serial("id").primaryKey(),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => students.id),
+    leconId: text("lecon_id")
+      .notNull()
+      .references(() => lecons.id),
+    score: integer("score").notNull().default(0), // 0–100
+    sessionsCount: integer("sessions_count").notNull().default(0),
+    lastUpdated: timestamp("last_updated").defaultNow(),
+  },
+  (t) => ({ uniq: unique().on(t.studentId, t.leconId) })
+);
+
+// ─── Sessions ────────────────────────────────────────────────────────────────
+
+export const sessions = pgTable("sessions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  studentId: uuid("student_id")
+    .notNull()
+    .references(() => students.id),
+  leconId: text("lecon_id")
+    .notNull()
+    .references(() => lecons.id),
+  mode: sessionModeEnum("mode").notNull().default("tutor"),
+  tpFicheId: text("tp_fiche_id")
+    .references(() => tpFiches.id),         // null for tutor mode
+  tpPhase: tpPhaseEnum("tp_phase"),          // null for tutor mode
+  // JSONB: array of { role: "user"|"assistant", content: string }
+  conversationHistory: jsonb("conversation_history").notNull().default([]),
+  startedAt: timestamp("started_at").defaultNow(),
+  endedAt: timestamp("ended_at"),
+  turnsCount: integer("turns_count").notNull().default(0),
+});
+```
+
+---
+
+## PART 3 — SEED DATA
+
+Create `db/seed.ts`. Seed the following data, drawn verbatim from the
+official DPFC APC programme documents for Côte d'Ivoire 3ème.
+
+### Seed: Schools
+
+```typescript
+// One school per socioeconomic profile — pilot-ready
+{ id: "ABJ-PRIVE-001", name: "Collège Privé Excellence", type: "prive",
+  city: "Abidjan", district: "Cocody" },
+{ id: "ABJ-PRIVE-002", name: "Collège Privé Les Palmiers", type: "prive",
+  city: "Abidjan", district: "Yopougon" },
+{ id: "ABJ-PRIVE-003", name: "Collège Notre-Dame de la Paix", type: "prive",
+  city: "Abidjan", district: "Abobo" },
+```
+
+### Seed: Students (2 sample students)
+
+```typescript
+// voice_consent defaults false — voice input is Phase 2
+{ fullName: "Aminata Koné", schoolId: "ABJ-PRIVE-001", grade: "3eme",
+  parentPhone: null, parentWhatsappConsent: false },
+{ fullName: "Kouamé Brou", schoolId: "ABJ-PRIVE-002", grade: "3eme",
+  parentPhone: null, parentWhatsappConsent: false },
+```
+
+### Seed: Teachers (1 sample teacher per pilot school)
+
+```typescript
+// EASE OF USE — Innovation 3: teachers table seeded for pilot schools
+// Each teacher has subject assignments and class assignments.
+// lastPreparedLeconId is null on first login — set on first use.
+{
+  fullName: "Mme Adjoua Coulibaly",
+  schoolId: "ABJ-PRIVE-001",
+  subjectAssignments: ["MATHS"],
+  classAssignments: ["3ème A", "3ème B"],
+  lastPreparedLeconId: null,
+},
+{
+  fullName: "M. Konan Yao",
+  schoolId: "ABJ-PRIVE-002",
+  subjectAssignments: ["PC", "SVT"],
+  classAssignments: ["3ème A"],
+  lastPreparedLeconId: null,
+},
+```
+
+### Seed: Competences — MATHÉMATIQUES 3ème (complete)
+
+Seed all 3 competences exactly as written in DPFC Maths 3ème (CND 09/2023):
+
+```typescript
+{
+  id: "CI-MATHS-3E-C01",
+  subject: "MATHS",
+  level: "3eme",
+  competenceNumero: 1,
+  competenceLibelle: "Traiter une situation relative aux calculs algébriques et aux fonctions",
+  domaine: "Domaine des Sciences — Mathématiques",
+  sourceDocument: "DPFC Programme Éducatif Mathématiques 3ème CND 09/2023",
+  difficulty: "intermediaire",
+},
+{
+  id: "CI-MATHS-3E-C02",
+  subject: "MATHS",
+  level: "3eme",
+  competenceNumero: 2,
+  competenceLibelle: "Traiter une situation relative à la modélisation de phénomènes aléatoires, à l'organisation et au traitement des données",
+  domaine: "Domaine des Sciences — Mathématiques",
+  sourceDocument: "DPFC Programme Éducatif Mathématiques 3ème CND 09/2023",
+  difficulty: "intermediaire",
+},
+{
+  id: "CI-MATHS-3E-C03",
+  subject: "MATHS",
+  level: "3eme",
+  competenceNumero: 3,
+  competenceLibelle: "Traiter une situation relative à la géométrie du plan, à la géométrie de l'espace et aux transformations du plan",
+  domaine: "Domaine des Sciences — Mathématiques",
+  sourceDocument: "DPFC Programme Éducatif Mathématiques 3ème CND 09/2023",
+  difficulty: "avance",
+},
+```
+
+### Seed: Leçons — MATHÉMATIQUES 3ème C01 (Thème 1: Calculs algébriques)
+
+Seed leçons with exact situations d'apprentissage from the programme:
+
+```typescript
+{
+  id: "CI-MATHS-3E-C01-L01",
+  competenceId: "CI-MATHS-3E-C01",
+  leconNumero: 1,
+  leconTitre: "Calcul littéral",
+  theme: "Calculs algébriques",
+  seancesCount: 2,
+  // EASE OF USE — Innovation 1: session opener grounded in DPFC situation
+  sessionOpener: "Le Lycée Alain Gauze de Daloa organise une kermesse sur un terrain carré de côté x. Les sponsors occupent chacun un coin du terrain. Est-ce que tu peux m'expliquer comment tu t'y prendrais pour calculer l'aire du terrain qui reste pour les jeux ?",
+  situationApprentissage: `Le Lycée Alain Gauze de DALOA veut organiser une kermesse sur un terrain de forme carrée. Les principaux sponsors de la fête ont choisi chacun de bâtir leur stand dans un coin du terrain. Le Proviseur du Lycée souhaite que le reste du terrain ait la forme d'un octogone et qu'il soit réservé aux jeux. L'entrepreneur chargé d'aménager le terrain propose une maquette où ABCD est un carré de côté x. Intéressés par le projet, les élèves de la troisième décident de calculer l'aire du terrain réservé aux jeux.`,
+  habilitesContenus: [
+    { habilete: "Identifier", contenu: "un polynôme" },
+    { habilete: "Connaître", contenu: "la définition d'une fraction rationnelle" },
+    { habilete: "Connaître", contenu: "la propriété relative à l'égalité de deux quotients" },
+    { habilete: "Connaître", contenu: "la définition de deux nombres inverses l'un de l'autre" },
+    { habilete: "Connaître", contenu: "les règles relatives aux puissances à exposant entier relatif d'un nombre" },
+    { habilete: "Connaître", contenu: "la propriété relative au produit nul" },
+    { habilete: "Connaître", contenu: "la propriété relative aux nombres de même carré" },
+    { habilete: "Calculer", contenu: "avec les puissances d'exposant entier relatif" },
+    { habilete: "Calculer", contenu: "la somme, la différence, le produit, le quotient de polynômes" },
+    { habilete: "Calculer", contenu: "une valeur numérique d'une expression littérale" },
+    { habilete: "Développer", contenu: "une expression littérale" },
+    { habilete: "Réduire", contenu: "une expression littérale" },
+    { habilete: "Factoriser", contenu: "une expression littérale" },
+    { habilete: "Déterminer", contenu: "les valeurs de la variable pour lesquelles une fraction rationnelle existe" },
+    { habilete: "Simplifier", contenu: "une fraction rationnelle" },
+    { habilete: "Traiter", contenu: "une situation faisant appel au calcul littéral" },
+  ],
+  criteresEvaluation: [
+    "L'élève identifie correctement les polynômes et fractions rationnelles dans une expression",
+    "L'élève développe, réduit et factorise une expression littérale sans erreur",
+    "L'élève résout une situation contextualisée faisant appel au calcul littéral",
+  ],
+  ressources: [
+    "Calcul numérique dans ℝ (prérequis 4ème)",
+    "Propriétés des opérations algébriques",
+    "Manuels de mathématiques 3ème",
+    "Fiches d'exercices",
+    "Calculatrice",
+  ],
+},
+{
+  id: "CI-MATHS-3E-C01-L02",
+  competenceId: "CI-MATHS-3E-C01",
+  leconNumero: 2,
+  leconTitre: "Racines carrées",
+  theme: "Calculs algébriques",
+  seancesCount: 2,
+  situationApprentissage: `La ferme d'un agriculteur dans le village de Foula est de forme carrée et d'aire égale à 500 m². Il veut savoir la longueur de grillage nécessaire pour clôturer sa ferme. Il se confie au téléphone à son neveu qui est en classe de troisième au Collège Moderne de BOUNDIALI. Ce dernier collabore avec ses camarades de classe pour calculer la longueur du côté de la ferme et son périmètre.`,
+  habilitesContenus: [
+    { habilete: "Identifier", contenu: "des nombres réels" },
+    { habilete: "Connaître", contenu: "la définition de la racine carrée d'un nombre positif" },
+    { habilete: "Connaître", contenu: "la définition de la valeur absolue d'un nombre réel" },
+    { habilete: "Connaître", contenu: "les propriétés relatives aux racines carrées" },
+    { habilete: "Connaître", contenu: "l'expression conjuguée de chacun des nombres : √a + √b, √a − √b, m + √a et m − √a" },
+    { habilete: "Écrire", contenu: "un quotient sans radical au dénominateur" },
+    { habilete: "Calculer", contenu: "des sommes, différences, produits, quotients contenant des racines carrées" },
+    { habilete: "Traiter", contenu: "une situation faisant appel aux racines carrées" },
+  ],
+  criteresEvaluation: [
+    "L'élève identifie et place des nombres réels sur une droite graduée",
+    "L'élève calcule correctement des expressions contenant des racines carrées",
+    "L'élève résout une situation géométrique ou pratique faisant appel aux racines carrées",
+  ],
+  ressources: [
+    "Nombres rationnels ℚ (prérequis)",
+    "Propriétés de Pythagore",
+    "Calculatrice",
+  ],
+},
+{
+  id: "CI-MATHS-3E-C01-L03",
+  competenceId: "CI-MATHS-3E-C01",
+  leconNumero: 3,
+  leconTitre: "Calcul numérique",
+  theme: "Calculs algébriques",
+  seancesCount: 2,
+  situationApprentissage: `Un commerçant souhaite acheter un terrain dont l'aire est comprise entre 230 m² et 300 m² dans le quartier d'ANGRÉ pour y construire un magasin. Le propriétaire se rappelle que la longueur de son terrain est comprise entre 17 mètres et 18 mètres et la largeur entre 14 mètres et 15 mètres. Pour savoir si son terrain répond aux critères du commerçant, il s'adresse à sa fille en classe de troisième au Lycée Moderne Cocody ANGRÉ.`,
+  habilitesContenus: [
+    { habilete: "Identifier", contenu: "un intervalle" },
+    { habilete: "Connaître", contenu: "les propriétés relatives aux inégalités et opérations" },
+    { habilete: "Connaître", contenu: "la définition de l'amplitude d'un intervalle" },
+    { habilete: "Connaître", contenu: "la définition du centre d'un intervalle" },
+    { habilete: "Noter", contenu: "un intervalle" },
+    { habilete: "Lire", contenu: "un intervalle" },
+    { habilete: "Traduire", contenu: "un intervalle à l'aide d'inégalités et inversement" },
+    { habilete: "Représenter", contenu: "un intervalle sur une droite graduée" },
+  ],
+  criteresEvaluation: [
+    "L'élève lit et note correctement un intervalle",
+    "L'élève effectue des encadrements et calcule des valeurs approchées",
+    "L'élève traite une situation pratique faisant appel aux intervalles et inégalités",
+  ],
+  ressources: ["Nombres réels ℝ", "Droite graduée", "Calculatrice"],
+},
+{
+  id: "CI-MATHS-3E-C01-L04",
+  competenceId: "CI-MATHS-3E-C01",
+  leconNumero: 4,
+  leconTitre: "Équations et inéquations du premier degré dans ℝ",
+  theme: "Calculs algébriques",
+  seancesCount: 2,
+  situationApprentissage: `Un artisan menuisier de SOUBRÉ veut fabriquer une armoire pour un client. Le client veut que la hauteur de l'armoire soit le double de sa largeur diminuée de 20 cm et que le périmètre de la face avant soit de 340 cm. L'artisan demande à son fils, élève en classe de troisième, de l'aider à déterminer les dimensions de l'armoire.`,
+  habilitesContenus: [
+    { habilete: "Résoudre", contenu: "une équation du premier degré dans ℝ" },
+    { habilete: "Résoudre", contenu: "une inéquation du premier degré dans ℝ" },
+    { habilete: "Représenter", contenu: "graphiquement l'ensemble des solutions d'une inéquation dans ℝ" },
+    { habilete: "Traduire", contenu: "un problème par une équation ou inéquation du premier degré" },
+    { habilete: "Traiter", contenu: "une situation faisant appel aux équations et inéquations dans ℝ" },
+  ],
+  criteresEvaluation: [
+    "L'élève résout correctement une équation ou inéquation du premier degré dans ℝ",
+    "L'élève représente l'ensemble des solutions sur une droite",
+    "L'élève traduit et résout un problème pratique par une équation",
+  ],
+  ressources: ["Calcul littéral (L1)", "Propriétés des inégalités", "Droite graduée"],
+},
+{
+  id: "CI-MATHS-3E-C01-L05",
+  competenceId: "CI-MATHS-3E-C01",
+  leconNumero: 5,
+  leconTitre: "Équations et inéquations du premier degré dans ℝ×ℝ",
+  theme: "Calculs algébriques",
+  seancesCount: 2,
+  // EASE OF USE — Innovation 1: session opener
+  // Claude sends this as the FIRST message of every tutoring session on this leçon.
+  // It is grounded in the actual DPFC situation d'apprentissage scenario.
+  // The student sees a concrete question, not a blank input box.
+  sessionOpener: "Imagine que tu es l'un des organisateurs de la fête de fin d'année du Collège Moderne d'Abengourou. Tu dois commander du jus de Bissap à 400 F CFA le litre et du Gnamancou à 500 F CFA le litre — 20 litres en tout pour 9 200 F CFA. Comment tu t'y prendrais pour trouver combien de litres de chaque jus commander ?",
+  situationApprentissage: `Pour leur fête de fin d'année, les élèves de la promotion troisième du Collège Moderne d'ABENGOUROU commandent du jus de "Bissap" et de "Gnamancou". Le litre du jus de "Bissap" coûte 400 F CFA et celui de "Gnamancou" 500 F CFA. Les organisateurs ont commandé 20 litres de jus pour 9 200 F CFA. Deux jours avant la fête, la vendeuse appelle les organisateurs pour une précision sur le nombre de litres de chaque jus.`,
+  habilitesContenus: [
+    { habilete: "Identifier", contenu: "une équation du premier degré dans ℝ×ℝ" },
+    { habilete: "Identifier", contenu: "un système de deux équations du premier degré dans ℝ×ℝ" },
+    { habilete: "Résoudre", contenu: "un système de deux équations du premier degré dans ℝ×ℝ par substitution" },
+    { habilete: "Résoudre", contenu: "un système de deux équations du premier degré dans ℝ×ℝ par combinaison" },
+    { habilete: "Résoudre", contenu: "graphiquement un système de deux équations du premier degré dans ℝ×ℝ" },
+    { habilete: "Traduire", contenu: "un problème par un système d'équations du premier degré" },
+    { habilete: "Traiter", contenu: "une situation faisant appel aux systèmes d'équations" },
+  ],
+  criteresEvaluation: [
+    "L'élève résout un système de deux équations par substitution et par combinaison",
+    "L'élève résout graphiquement un système dans ℝ×ℝ",
+    "L'élève traduit correctement un problème de la vie courante en système d'équations et en donne la solution",
+  ],
+  ressources: [
+    "Équations dans ℝ (L4)",
+    "Représentation graphique dans un repère",
+    "Calculatrice",
+  ],
+},
+{
+  id: "CI-MATHS-3E-C01-L06",
+  competenceId: "CI-MATHS-3E-C01",
+  leconNumero: 6,
+  leconTitre: "Applications affines",
+  theme: "Fonctions",
+  seancesCount: 2,
+  situationApprentissage: `Pour la kermesse organisée par les élèves de troisième du Lycée Félix Houphouët-Boigny de KORHOGO, le comité d'organisation décide de louer du matériel de sonorisation pour une journée. Le premier fournisseur propose deux tarifs : Tarif 1 — 5 000 F CFA/heure avec caution de 10 000 F CFA ; Tarif 2 — forfait de 50 000 F CFA. Le deuxième fournisseur propose 7 000 F CFA/heure. Vu ses moyens limités, les élèves de troisième 4 veulent déterminer le tarif le plus avantageux selon la durée de la manifestation.`,
+  habilitesContenus: [
+    { habilete: "Définir", contenu: "la notion d'application affine f : x ↦ ax + b" },
+    { habilete: "Représenter", contenu: "graphiquement une application affine" },
+    { habilete: "Déterminer", contenu: "l'expression algébrique d'une application affine à partir de son graphe" },
+    { habilete: "Déterminer", contenu: "le point d'intersection de deux droites représentatives" },
+    { habilete: "Traiter", contenu: "une situation faisant appel aux applications affines" },
+  ],
+  criteresEvaluation: [
+    "L'élève représente correctement une application affine dans un repère",
+    "L'élève détermine l'expression algébrique d'une application affine à partir de son graphe",
+    "L'élève résout un problème de comparaison de tarifs ou de coûts à l'aide d'applications affines",
+  ],
+  ressources: [
+    "Systèmes d'équations (L5)",
+    "Représentation dans un repère cartésien",
+    "Calculatrice",
+    "Papier quadrillé",
+  ],
+},
+```
+
+### Seed: Leçons — MATHÉMATIQUES 3ème C02 and C03 (abbreviated structure)
+
+```typescript
+// C02 — Statistique (one leçon)
+{
+  id: "CI-MATHS-3E-C02-L01",
+  competenceId: "CI-MATHS-3E-C02",
+  leconNumero: 1,
+  leconTitre: "Statistique",
+  theme: "Organisation et traitement des données",
+  seancesCount: 3,
+  situationApprentissage: `Le club de mathématiques du Lycée Moderne de MAN organise un concours sur les statistiques. Les élèves de la classe de troisième 2 ont relevé les notes obtenues par leurs camarades lors du dernier contrôle de mathématiques. Ils décident d'analyser ces résultats en calculant la moyenne, la médiane et en construisant des diagrammes pour présenter leur bilan au directeur.`,
+  habilitesContenus: [
+    { habilete: "Calculer", contenu: "les effectifs cumulés croissants" },
+    { habilete: "Calculer", contenu: "les fréquences cumulées croissantes" },
+    { habilete: "Calculer", contenu: "la moyenne d'une série statistique" },
+    { habilete: "Calculer", contenu: "la médiane d'une série statistique" },
+    { habilete: "Construire", contenu: "un diagramme circulaire" },
+    { habilete: "Construire", contenu: "un polygone des effectifs cumulés croissants" },
+    { habilete: "Interpréter", contenu: "la médiane, la moyenne et un diagramme circulaire d'une série statistique" },
+    { habilete: "Traiter", contenu: "une situation faisant appel à la statistique" },
+  ],
+  criteresEvaluation: [
+    "L'élève calcule correctement la moyenne et la médiane d'une série statistique",
+    "L'élève construit un diagramme circulaire et un polygone des effectifs cumulés",
+    "L'élève interprète des données statistiques dans un contexte réel",
+  ],
+  ressources: ["Proportionnalité (5ème)", "Calculatrice", "Rapporteur", "Compas"],
+},
+
+// C03 — seed L01 Triangle rectangle and L06 Équations de droites as anchors
+{
+  id: "CI-MATHS-3E-C03-L01",
+  competenceId: "CI-MATHS-3E-C03",
+  leconNumero: 1,
+  leconTitre: "Triangle rectangle",
+  theme: "Géométrie du plan",
+  seancesCount: 2,
+  situationApprentissage: `Pour marquer leur participation à la kermesse du Lycée Moderne d'ANGRÉ, les élèves de la classe de troisième 1 se proposent de fabriquer un grand cerf-volant dont la maquette IJKL a été réalisée par un élève de terminale C. Le cerf-volant a des dimensions de 80 cm et 30 cm. Pour une bonne production, ils décident de déterminer les dimensions des côtés du cerf-volant et la mesure de chaque angle.`,
+  habilitesContenus: [
+    { habilete: "Connaître", contenu: "la définition du sinus d'un angle aigu" },
+    { habilete: "Connaître", contenu: "la définition du cosinus d'un angle aigu" },
+    { habilete: "Connaître", contenu: "la définition de la tangente d'un angle aigu" },
+    { habilete: "Connaître", contenu: "la propriété de Pythagore et sa réciproque" },
+    { habilete: "Utiliser", contenu: "les relations trigonométriques pour calculer angles et longueurs" },
+    { habilete: "Résoudre", contenu: "un problème faisant appel au triangle rectangle" },
+  ],
+  criteresEvaluation: [
+    "L'élève utilise correctement sin, cos, tan pour calculer un angle ou une longueur",
+    "L'élève applique la propriété de Pythagore et sa réciproque",
+    "L'élève résout un problème géométrique ou pratique faisant appel au triangle rectangle",
+  ],
+  ressources: ["Racines carrées (C01-L02)", "Table trigonométrique", "Calculatrice", "Équerre"],
+},
+```
+
+### Seed: Competences — PHYSIQUE-CHIMIE 3ème (complete, 4 compétences)
+
+```typescript
+{
+  id: "CI-PC-3E-C01",
+  subject: "PC", level: "3eme", competenceNumero: 1,
+  competenceLibelle: "Traiter une situation se rapportant à l'optique",
+  domaine: "Domaine des Sciences — Physique-Chimie",
+  sourceDocument: "DPFC Programme Éducatif Physique-Chimie 3ème",
+  difficulty: "intermediaire",
+},
+{
+  id: "CI-PC-3E-C02",
+  subject: "PC", level: "3eme", competenceNumero: 2,
+  competenceLibelle: "Traiter une situation se rapportant à la mécanique",
+  domaine: "Domaine des Sciences — Physique-Chimie",
+  sourceDocument: "DPFC Programme Éducatif Physique-Chimie 3ème",
+  difficulty: "intermediaire",
+},
+{
+  id: "CI-PC-3E-C03",
+  subject: "PC", level: "3eme", competenceNumero: 3,
+  competenceLibelle: "Traiter une situation se rapportant à l'électricité",
+  domaine: "Domaine des Sciences — Physique-Chimie",
+  sourceDocument: "DPFC Programme Éducatif Physique-Chimie 3ème",
+  difficulty: "intermediaire",
+},
+{
+  id: "CI-PC-3E-C04",
+  subject: "PC", level: "3eme", competenceNumero: 4,
+  competenceLibelle: "Traiter une situation se rapportant aux réactions chimiques",
+  domaine: "Domaine des Sciences — Physique-Chimie",
+  sourceDocument: "DPFC Programme Éducatif Physique-Chimie 3ème",
+  difficulty: "avance",
+},
+```
+
+### Seed: Key PC Leçons with situations
+
+```typescript
+// C01-L01: Les lentilles
+{
+  id: "CI-PC-3E-C01-L01",
+  competenceId: "CI-PC-3E-C01",
+  leconNumero: 1, leconTitre: "Les lentilles",
+  theme: "Optique", seancesCount: 2,
+  situationApprentissage: `Le conseil d'enseignement de Physique-Chimie du Lycée Moderne de Dimbokro organise un concours à l'intention des élèves de 3ème. Ce concours porte sur l'utilisation des lentilles. Pour se donner toutes les chances de ravir la première place, les élèves de la classe de 3ème 6 se proposent de distinguer les lentilles, de déterminer le foyer d'une lentille et de construire l'image d'un objet à travers une lentille.`,
+  habilitesContenus: [
+    { habilete: "Distinguer", contenu: "une lentille convergente d'une lentille divergente (forme et symbole)" },
+    { habilete: "Connaître", contenu: "les propriétés d'une lentille convergente et d'une lentille divergente" },
+    { habilete: "Schématiser", contenu: "une lentille convergente ; une lentille divergente" },
+    { habilete: "Déterminer", contenu: "les foyers d'une lentille convergente ; la distance focale" },
+    { habilete: "Connaître", contenu: "les caractéristiques d'une lentille : distance focale f, vergence C ; l'unité légale de vergence" },
+    { habilete: "Utiliser", contenu: "les relations C = 1/f et C = C1 + C2 (vergence de deux lentilles accolées)" },
+    { habilete: "Construire", contenu: "l'image d'un objet donnée par une lentille convergente" },
+    { habilete: "Déterminer", contenu: "le grandissement de l'image" },
+    { habilete: "Expliquer", contenu: "le principe de fonctionnement de l'appareil photographique" },
+  ],
+  criteresEvaluation: [
+    "L'élève distingue et schématise correctement lentilles convergentes et divergentes",
+    "L'élève construit l'image d'un objet à travers une lentille convergente",
+    "L'élève calcule la vergence et le grandissement d'un système optique",
+  ],
+  ressources: ["Règle, équerre, compas", "Lentilles convergentes et divergentes", "Banc optique"],
+},
+
+// C03-L01: Puissance et énergie électriques
+{
+  id: "CI-PC-3E-C03-L01",
+  competenceId: "CI-PC-3E-C03",
+  leconNumero: 1, leconTitre: "Puissance et énergie électriques",
+  theme: "Électricité", seancesCount: 2,
+  situationApprentissage: `Trois élèves de la classe de 3ème 8 du Lycée Moderne de Sakassou louent une maison au quartier Walébo. À la fin du mois de janvier 2014, ils reçoivent une facture d'électricité. Préoccupés par le montant à payer qui leur semble trop élevé, ils se confient à leurs camarades de classe. Ensemble, ils entreprennent de faire des recherches sur la puissance et l'énergie électriques puis d'interpréter une facture d'électricité.`,
+  habilitesContenus: [
+    { habilete: "Connaître", contenu: "l'expression de la puissance électrique P = U.I" },
+    { habilete: "Connaître", contenu: "l'expression de l'énergie électrique E = P.t = U.I.t" },
+    { habilete: "Connaître", contenu: "les unités légales de puissance et d'énergie" },
+    { habilete: "Utiliser", contenu: "les relations P = U.I et E = P.t = U.I.t" },
+    { habilete: "Expliquer", contenu: "la transformation de l'énergie électrique en énergie mécanique et inversement" },
+    { habilete: "Déterminer", contenu: "le rendement d'un dispositif siège d'une transformation d'énergie" },
+    { habilete: "Interpréter", contenu: "une facture d'électricité" },
+  ],
+  criteresEvaluation: [
+    "L'élève calcule correctement la puissance et l'énergie électriques d'un appareil",
+    "L'élève détermine le rendement d'un moteur ou d'un générateur",
+    "L'élève interprète correctement une facture d'électricité CIE",
+  ],
+  ressources: ["Multimètre", "Générateur", "Résistances", "Fils de connexion", "Facture CIE"],
+},
+
+// C04-L01: Électrolyse et synthèse de l'eau
+{
+  id: "CI-PC-3E-C04-L01",
+  competenceId: "CI-PC-3E-C04",
+  leconNumero: 1, leconTitre: "Électrolyse et synthèse de l'eau",
+  theme: "Les réactions chimiques", seancesCount: 2,
+  situationApprentissage: `Lors d'une visite d'étude au CHR de Yamoussoukro, les élèves de la 3ème 2 du Lycée Moderne Mixte apprennent d'un agent de santé que le dioxygène, gaz utilisé en médecine, peut être obtenu à partir de l'eau. De retour en classe, ces élèves veulent vérifier cette information. Ils entreprennent alors de réaliser l'électrolyse de l'eau et d'identifier les produits formés.`,
+  habilitesContenus: [
+    { habilete: "Réaliser", contenu: "la décomposition de l'eau par électrolyse" },
+    { habilete: "Identifier", contenu: "les gaz formés aux électrodes" },
+    { habilete: "Écrire", contenu: "l'équation-bilan de la réaction de décomposition de l'eau" },
+    { habilete: "Réaliser", contenu: "la synthèse de l'eau" },
+    { habilete: "Connaître", contenu: "le produit de la réaction chimique de synthèse" },
+    { habilete: "Écrire", contenu: "l'équation-bilan de la synthèse de l'eau" },
+    { habilete: "Déterminer", contenu: "les volumes des gaz formés aux électrodes" },
+  ],
+  criteresEvaluation: [
+    "L'élève écrit correctement les équations-bilan de l'électrolyse et de la synthèse de l'eau",
+    "L'élève identifie les gaz formés aux électrodes et détermine leurs volumes",
+    "L'élève explique l'utilisation médicale du dioxygène extrait de l'eau",
+  ],
+  ressources: ["Électrolyseur", "Pile ou générateur", "Fils de connexion", "Allumette", "Buchette"],
+},
+```
+
+### Seed: Competences — SVT 3ème (complete, 4 compétences)
+
+```typescript
+{
+  id: "CI-SVT-3E-C01",
+  subject: "SVT", level: "3eme", competenceNumero: 1,
+  competenceLibelle: "Traiter une situation relative à la nutrition chez l'Homme",
+  domaine: "Domaine des Sciences — SVT",
+  sourceDocument: "DPFC Programme Éducatif SVT 3ème",
+  difficulty: "intermediaire",
+},
+{
+  id: "CI-SVT-3E-C02",
+  subject: "SVT", level: "3eme", competenceNumero: 2,
+  competenceLibelle: "Traiter une situation en rapport avec la reproduction humaine et l'infection au VIH",
+  domaine: "Domaine des Sciences — SVT",
+  sourceDocument: "DPFC Programme Éducatif SVT 3ème",
+  difficulty: "intermediaire",
+},
+{
+  id: "CI-SVT-3E-C03",
+  subject: "SVT", level: "3eme", competenceNumero: 3,
+  competenceLibelle: "Traiter une situation en rapport avec les relations sols-plantes",
+  domaine: "Domaine des Sciences — SVT",
+  sourceDocument: "DPFC Programme Éducatif SVT 3ème",
+  difficulty: "intermediaire",
+},
+{
+  id: "CI-SVT-3E-C04",
+  subject: "SVT", level: "3eme", competenceNumero: 4,
+  competenceLibelle: "Traiter une situation relative à la dégradation, à la protection et à l'amélioration des sols",
+  domaine: "Domaine des Sciences — SVT",
+  sourceDocument: "DPFC Programme Éducatif SVT 3ème",
+  difficulty: "debutant",
+},
+```
+
+### Seed: Key SVT Leçon with situation
+
+```typescript
+{
+  id: "CI-SVT-3E-C02-L01",
+  competenceId: "CI-SVT-3E-C02",
+  leconNumero: 1,
+  leconTitre: "Les grossesses précoces et les moyens de prévention",
+  theme: "La reproduction humaine et le VIH",
+  seancesCount: 2,
+  situationApprentissage: `Sophie, âgée de 14 ans, est élève en classe de 3ème au Lycée Moderne de Bondoukou. À la fin du premier trimestre de l'année scolaire, ses camarades de classe constatent, avec désarroi, que Sophie est en grossesse. Elle est souvent malade et ne va plus régulièrement à l'école. Effrayés par cette situation qui peut perturber leur avenir, les élèves de la classe décident de s'informer sur les dangers liés aux grossesses précoces, sur les moyens de les éviter et de sensibiliser les autres élèves.`,
+  habilitesContenus: [
+    { habilete: "Identifier", contenu: "les dangers liés à une grossesse précoce : conséquences sur la santé de la mère, sur la santé de l'enfant, conséquences sociales" },
+    { habilete: "Identifier", contenu: "les méthodes de contraception : naturelles, mécaniques, chimiques" },
+    { habilete: "Expliquer", contenu: "le rôle des contraceptifs mécaniques : condom, stérilet, diaphragme" },
+    { habilete: "Expliquer", contenu: "le mode d'action des pilules (sur la glaire cervicale, l'utérus et les ovaires)" },
+    { habilete: "Déduire", contenu: "la notion de contraception" },
+    { habilete: "Élaborer", contenu: "des messages de sensibilisation contre les dangers liés aux grossesses précoces" },
+  ],
+  criteresEvaluation: [
+    "L'élève identifie et explique les dangers d'une grossesse précoce pour la mère, l'enfant et la société",
+    "L'élève décrit et compare les différentes méthodes de contraception",
+    "L'élève élabore un message de sensibilisation adapté à des pairs",
+  ],
+  ressources: ["Documents sur les grossesses précoces", "Documents sur les méthodes contraceptives", "Manuel SVT 3ème édition CEDA"],
+},
+```
+
+### Seed: Prerequisite graph (inter-competence links)
+
+```typescript
+// Maths internal: C03 (Géométrie) requires C01 (Calculs algébriques — racines carrées, trigonométrie)
+{ competenceId: "CI-MATHS-3E-C03", prerequisiteId: "CI-MATHS-3E-C01" },
+
+// Maths leçon-level: Équations ℝ×ℝ (L05) requires Équations ℝ (L04)
+// (expressed as cross-leçon prerequisite — handled in the topic graph logic)
+
+// PC: C03 (Électricité) requires arithmetic from Maths C01
+// (cross-subject prerequisite — informational, not enforced as hard block)
+```
+
+### Seed: Hint Banks — sample for CI-MATHS-3E-C01-L05 (Systèmes d'équations)
+
+```typescript
+[
+  {
+    leconId: "CI-MATHS-3E-C01-L05",
+    hintLevel: 1,
+    hintText: "Relis bien le problème. Quelles sont les deux quantités que tu ne connais pas encore ? Donne-leur des noms, par exemple x et y.",
+  },
+  {
+    leconId: "CI-MATHS-3E-C01-L05",
+    hintLevel: 2,
+    hintText: "Tu as deux informations dans le problème. La première parle du nombre total de litres. La deuxième parle du prix total. Peux-tu écrire une équation pour chacune de ces informations ?",
+  },
+  {
+    leconId: "CI-MATHS-3E-C01-L05",
+    hintLevel: 3,
+    hintText: "Bien. Tu as maintenant deux équations : x + y = 20 et 400x + 500y = 9200. Essaie d'isoler x dans la première équation pour le remplacer dans la deuxième. C'est la méthode par substitution.",
+  },
+  {
+    leconId: "CI-MATHS-3E-C01-L05",
+    hintLevel: 4,
+    hintText: "De x + y = 20, on tire x = 20 − y. Remplace x dans 400x + 500y = 9200 : 400(20 − y) + 500y = 9200. Développe et résous pour trouver y, puis x.",
+  },
+]
+```
+
+---
+
+## PART 4 — API ENDPOINTS
+
+Create the following GET endpoints under `routes/curriculum.ts`:
+
+### `GET /api/curriculum/competences`
+
+Query params: `subject` (MATHS|PC|SVT), `level` (default: 3eme)
+
+Returns: all competences for that subject+level, each with:
+- its leçons array (ordered by lecon_numero)
+- prerequisite competence IDs
+- mastery_threshold
+
+### `GET /api/curriculum/competences/:id`
+
+Returns: single competence with:
+- full leçons array with habilitesContenus and criteresEvaluation
+- prerequisite competences (full objects, not just IDs)
+- hint banks per leçon (ordered by hint_level)
+
+### `GET /api/curriculum/lecons/:id`
+
+Returns: single leçon with:
+- parent competence metadata
+- full habilitesContenus
+- full criteresEvaluation
+- **`session_opener` field** — the first message Claude sends when a student starts this leçon. This field must always be present and non-null in the response. If the seed value is null for a given leçon, generate a sensible opener from the situationApprentissage text at query time and return it.
+- hint bank (4 hints ordered by level)
+- tp_fiche if linked (subject, titre, phet_sim_name, custom_sim_required)
+
+### `GET /api/curriculum/tp-fiches`
+
+Query params: `subject` (PC|SVT)
+
+Returns: all TP fiches for that subject, with leçon title and competence libellé
+
+### `GET /api/teachers/:id/dashboard-data`
+
+Returns: everything the teacher workspace needs to render in under 500ms
+on first load — structured for the 5-minute onboarding flow:
+
+```typescript
+{
+  teacher: { fullName, subjectAssignments, classAssignments },
+  // Last leçon the teacher prepared — for "resume where you left off"
+  lastPreparedLecon: CompetenceWithLecons | null,
+  // Quick-pick options for the onboarding flow:
+  // "Which class? Which subject? Which topic?"
+  quickPickOptions: {
+    subjects: Subject[],          // teacher's assigned subjects only
+    competencesBySubject: Record<Subject, CompetenceWithLecons[]>,
+  },
+  // Class mastery summary — placeholder zeros for now, populated in Stage 4
+  classMastery: {
+    className: string,
+    leconId: string,
+    leconTitre: string,
+    averageScore: number,         // 0 for now
+    studentsCount: number,
+  }[]
+}
+```
+
+### TypeScript type to generate:
+
+```typescript
+export type CompetenceWithLecons = typeof competences.$inferSelect & {
+  lecons: (typeof lecons.$inferSelect & {
+    hintBanks: typeof hintBanks.$inferSelect[];
+    tpFiche: typeof tpFiches.$inferSelect | null;
+  })[];
+  prerequisites: typeof competences.$inferSelect[];
+};
+
+export type TeacherDashboardData = {
+  teacher: typeof teachers.$inferSelect;
+  lastPreparedLecon: CompetenceWithLecons | null;
+  quickPickOptions: {
+    subjects: string[];
+    competencesBySubject: Record<string, CompetenceWithLecons[]>;
+  };
+  classMastery: {
+    className: string;
+    leconId: string;
+    leconTitre: string;
+    averageScore: number;
+    studentsCount: number;
+  }[];
+};
+```
+
+---
+
+## PART 5 — VERIFICATION CHECKLIST
+
+After implementing, verify all of the following before committing:
+
+**Schema and seed:**
+- [ ] `GET /api/curriculum/competences?subject=MATHS` returns 3 competences,
+      CI-MATHS-3E-C01 has 6 leçons with French APC content
+- [ ] `GET /api/curriculum/competences/CI-MATHS-3E-C01` returns the competence
+      with all 6 leçons, prerequisites array (empty for C01), and hint banks
+- [ ] `GET /api/curriculum/competences/CI-MATHS-3E-C03` returns C03 with
+      CI-MATHS-3E-C01 in its prerequisites array
+- [ ] `GET /api/curriculum/competences?subject=PC` returns 4 competences
+- [ ] `GET /api/curriculum/competences?subject=SVT` returns 4 competences
+
+**Ease of Use — Innovation 1 (session opener):**
+- [ ] `GET /api/curriculum/lecons/CI-MATHS-3E-C01-L05` returns the leçon with
+      a non-null `session_opener` field containing the Abengourou jus scenario question
+- [ ] `GET /api/curriculum/lecons/CI-MATHS-3E-C01-L01` returns a non-null
+      `session_opener` grounded in the Daloa kermesse scenario
+- [ ] Every leçon endpoint response includes `session_opener` — never null or undefined.
+      If seed is null for a leçon, the API generates one from situationApprentissage.
+
+**Ease of Use — Innovation 3 (teacher workspace foundation):**
+- [ ] `teachers` table exists with 2 seeded teachers across 2 schools
+- [ ] `teacher_students` table exists (empty — populated during pilot onboarding)
+- [ ] `GET /api/teachers/:id/dashboard-data` returns correct structure with
+      quickPickOptions filtered to the teacher's assigned subjects only
+- [ ] `lastPreparedLeconId` is null for both seeded teachers (first login state)
+
+**Ease of Use — Innovations 4 and 5 (future-proofed fields):**
+- [ ] `students` table has `parent_phone` (nullable) and `parent_whatsapp_consent` (boolean)
+      — both null/false in seed data, confirming fields exist without requiring data
+
+**Environment:**
+- [ ] `.env.example` exists at project root with all 6 variables
+- [ ] `railway.json` exists at project root
+- [ ] COOP/COEP middleware is in Express with production-only conditional
+      and comment documenting the wa-sqlite WAL branching strategy
+- [ ] No environment variables are hardcoded anywhere in the codebase
+
+Commit message: `feat: Stage 1 — curriculum schema, DPFC 3ème seed data, curriculum + teacher API, ease-of-use data foundations`
+
+Do not proceed to Stage 2 until all checklist items pass.
