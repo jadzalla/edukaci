@@ -23,6 +23,7 @@ export const sessions = pgTable("sessions", {
   conversationHistory: jsonb("conversation_history").notNull().$type<
     Array<{ role: "user" | "assistant"; content: string; timestamp: string }>
   >(),
+  systemPromptText: text("system_prompt_text"),
   flaggedForTeacher: boolean("flagged_for_teacher").notNull().default(false),
   flagReason: text("flag_reason"),
   startedAt: timestamp("started_at").defaultNow().notNull(),

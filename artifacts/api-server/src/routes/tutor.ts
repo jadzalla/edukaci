@@ -31,8 +31,9 @@ const MAX_TOKENS = 1024;
 
 // ─── POST /api/tutor/start ────────────────────────────────────────────────────
 // Creates a new tutoring session.
-// Pre-seeds the sessionOpener as the first assistant message.
-// The student never faces a blank input box.
+// The system prompt is assembled ONCE here from the student + curriculum context
+// and persisted to sessions.system_prompt_text. Message handlers read from DB —
+// they never rebuild the prompt, preventing mid-session context drift.
 
 router.post("/start", async (req, res) => {
   const body = StartTutorSessionBody.safeParse(req.body);
@@ -44,7 +45,9 @@ router.post("/start", async (req, res) => {
   const { studentId, leconId } = body.data;
 
   try {
+    // Build context + assemble system prompt exactly once for this session
     const ctx = await buildTutorContext(studentId, leconId);
+    const systemPromptText = assembleTutorSystemPrompt(ctx);
 
     const [lecon] = await db
       .select({ sessionOpener: lecons.sessionOpener, leconTitre: lecons.leconTitre })
@@ -72,6 +75,7 @@ router.post("/start", async (req, res) => {
         mode: "tutor",
         tpPhase: null,
         conversationHistory: initialHistory,
+        systemPromptText,
       })
       .returning();
 
@@ -101,12 +105,15 @@ router.post("/start", async (req, res) => {
 });
 
 // ─── POST /api/tutor/message ──────────────────────────────────────────────────
-// Receives a student message. Builds the full conversation, calls Claude,
-// validates the Socratic constraint, and streams the response as SSE.
+// Receives a student message. Reads the persisted system prompt from the session
+// (no rebuild), calls Claude, validates the Socratic constraint (buffer-then-stream),
+// and SSE-streams the response.
 //
-// Architecture: buffer-then-stream (pre-approved in Stage 2 design decisions).
-// The complete Claude response is buffered so the Socratic validation layer
-// can inspect it before any bytes reach the client.
+// Socratic validation flow:
+//   1. Detect direct answer in first Claude response
+//   2. If violation: log + regenerate once with escalated system prompt
+//   3. If regenerated text also violates: log second violation and send anyway
+//      (blocking the student entirely is worse than a minor slip on retry)
 
 router.post("/message", async (req, res) => {
   const body = SendTutorMessageBody.safeParse(req.body);
@@ -127,10 +134,10 @@ router.post("/message", async (req, res) => {
     return;
   }
 
-  try {
-    const ctx = await buildTutorContext(session.studentId, session.leconId);
-    const systemPrompt = assembleTutorSystemPrompt(ctx);
+  // Read the persisted prompt — assembled exactly once at session start
+  const systemPrompt = session.systemPromptText ?? "";
 
+  try {
     const history: Anthropic.MessageParam[] = (
       session.conversationHistory as Array<{
         role: "user" | "assistant";
@@ -217,6 +224,8 @@ router.post("/message", async (req, res) => {
 
     if (detectDirectAnswer(fullResponseText)) {
       logViolation(sessionId, session.leconId, fullResponseText);
+      wasViolation = true;
+
       const regenerated = await regenerateWithEscalation(
         systemPrompt,
         history,
@@ -224,7 +233,11 @@ router.post("/message", async (req, res) => {
         MODEL
       );
       finalText = regenerated.text;
-      wasViolation = true;
+
+      // Re-check regenerated text — log if still violating (no further retry)
+      if (detectDirectAnswer(finalText)) {
+        logViolation(sessionId, session.leconId, finalText);
+      }
     }
 
     // ── Persist updated conversation history ─────────────────────────────────

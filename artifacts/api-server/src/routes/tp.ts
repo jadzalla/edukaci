@@ -31,7 +31,9 @@ type TpPhase = (typeof PHASE_ORDER)[number];
 
 // ─── POST /api/tp/start ────────────────────────────────────────────────────────
 // Creates a new TP supervisor session, always starting in prediction phase.
-// The phase opening prompt acts as the session opener for TP sessions.
+// The system prompt is assembled ONCE here (for prediction phase) and persisted
+// to sessions.system_prompt_text. When phases advance, the prompt is rebuilt and
+// updated for the new phase — but always written to the DB, never built per-message.
 
 router.post("/start", async (req, res) => {
   const body = StartTpSessionBody.safeParse(req.body);
@@ -43,7 +45,9 @@ router.post("/start", async (req, res) => {
   const { studentId, tpFicheId } = body.data;
 
   try {
+    // Build context + assemble system prompt for prediction phase (once at start)
     const ctx = await buildTpContext(studentId, tpFicheId, "prediction");
+    const systemPromptText = assembleTpSystemPrompt(ctx);
 
     const initialHistory = [
       {
@@ -62,6 +66,7 @@ router.post("/start", async (req, res) => {
         mode: "tp_supervisor",
         tpPhase: "prediction",
         conversationHistory: initialHistory,
+        systemPromptText,
       })
       .returning();
 
@@ -87,9 +92,13 @@ router.post("/start", async (req, res) => {
 });
 
 // ─── POST /api/tp/message ──────────────────────────────────────────────────────
-// Same streaming pattern as tutor/message but with TP supervisor system prompt.
-// No Socratic violation detection — TP supervisor has different constraints
-// (never reveal results, not "never give direct answers"). See design decisions.
+// Receives a student message during a TP session. Reads the persisted system
+// prompt from the session (no rebuild), calls Claude, and SSE-streams the response.
+//
+// No Socratic violation detection — TP supervisor has a different constraint
+// ("never reveal results before observation") which is enforced by the system
+// prompt itself. Pattern-matching for direct answers would produce false positives
+// on legitimate TP guidance. (See Stage 2 design decisions — pre-approved.)
 
 router.post("/message", async (req, res) => {
   const body = SendTpMessageBody.safeParse(req.body);
@@ -112,14 +121,10 @@ router.post("/message", async (req, res) => {
 
   const currentPhase = (session.tpPhase ?? "prediction") as TpPhase;
 
-  try {
-    const ctx = await buildTpContext(
-      session.studentId,
-      session.tpFicheId,
-      currentPhase
-    );
-    const systemPrompt = assembleTpSystemPrompt(ctx);
+  // Read the persisted prompt — assembled at start or updated at phase advance
+  const systemPrompt = session.systemPromptText ?? "";
 
+  try {
     const history: Anthropic.MessageParam[] = (
       session.conversationHistory as Array<{
         role: "user" | "assistant";
@@ -255,8 +260,9 @@ router.post("/message", async (req, res) => {
 
 // ─── POST /api/tp/advance-phase ────────────────────────────────────────────────
 // Advances the TP session to the next phase.
-// Called by the teacher or frontend after the student confirms readiness.
-// When analyse is complete, isComplete = true.
+// When the phase changes, a NEW system prompt is assembled for the next phase
+// and persisted to sessions.system_prompt_text. This ensures subsequent /message
+// calls use the phase-appropriate prompt without any rebuild.
 
 router.post("/advance-phase", async (req, res) => {
   const body = AdvanceTpPhaseBody.safeParse(req.body);
@@ -298,18 +304,10 @@ router.post("/advance-phase", async (req, res) => {
 
   const nextPhase = PHASE_ORDER[currentIndex + 1];
 
-  const [tp] = await db
-    .select()
-    .from(tpFiches)
-    .where(eq(tpFiches.id, session.tpFicheId));
-
-  const phases = tp?.phases as {
-    prediction: string;
-    observation: string;
-    analyse: string;
-  } | null;
-
-  const nextPhasePrompt = phases?.[nextPhase] ?? null;
+  // Assemble system prompt for the new phase and persist it
+  const ctx = await buildTpContext(session.studentId, session.tpFicheId, nextPhase);
+  const nextSystemPromptText = assembleTpSystemPrompt(ctx);
+  const nextPhasePrompt = ctx.phasePrompt;
 
   const updatedHistory = [
     ...(session.conversationHistory as Array<{
@@ -319,14 +317,18 @@ router.post("/advance-phase", async (req, res) => {
     }>),
     {
       role: "assistant" as const,
-      content: nextPhasePrompt ?? `Nous passons à la phase ${nextPhase}.`,
+      content: nextPhasePrompt,
       timestamp: new Date().toISOString(),
     },
   ];
 
   await db
     .update(sessions)
-    .set({ tpPhase: nextPhase, conversationHistory: updatedHistory })
+    .set({
+      tpPhase: nextPhase,
+      conversationHistory: updatedHistory,
+      systemPromptText: nextSystemPromptText,
+    })
     .where(eq(sessions.id, sessionId));
 
   const data = AdvanceTpPhaseResponse.parse({
