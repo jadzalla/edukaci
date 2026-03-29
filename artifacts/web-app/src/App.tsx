@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import { TeacherWorkspace } from "@/components/TeacherWorkspace";
 import { AssessmentView } from "@/components/Assessment";
+import { StudentApp } from "@/components/StudentApp";
 
 const queryClient = new QueryClient();
 
@@ -89,10 +90,17 @@ function AssessmentPage() {
   );
 }
 
+function StudentPage() {
+  const { studentId } = useParams<{ studentId: string }>();
+  if (!studentId) return <div style={{ padding: 24, color: "#ef4444" }}>Student ID manquant</div>;
+  return <StudentApp studentId={studentId} apiBase={API_BASE} />;
+}
+
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Home} />
+      <Route path="/student/:studentId" component={StudentPage} />
       <Route path="/teacher/:teacherId" component={TeacherPage} />
       <Route path="/assessment/:assessmentId" component={AssessmentPage} />
       <Route component={NotFound} />

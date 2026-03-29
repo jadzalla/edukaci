@@ -1,11 +1,11 @@
 interface SubscriptionStatusData {
-  studentId: string;
+  studentId?: string;
   isPilotBypass: boolean;
   hasActiveSubscription: boolean;
   tierId?: string | null;
   subjectsAllowed: string[];
   expiresAt?: string | null;
-  canAccess: boolean;
+  canAccess?: boolean;
 }
 
 const TIER_LABELS: Record<string, string> = {
@@ -18,9 +18,62 @@ const TIER_LABELS: Record<string, string> = {
 interface Props {
   status: SubscriptionStatusData;
   onSubscribe?: () => void;
+  compact?: boolean;
 }
 
-export function SubscriptionStatus({ status, onSubscribe }: Props) {
+export function SubscriptionStatus({ status, onSubscribe, compact }: Props) {
+  if (compact) {
+    if (status.isPilotBypass) {
+      return (
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 600,
+            background: "rgba(29,158,117,0.2)",
+            color: "#1d9e75",
+            padding: "3px 8px",
+            borderRadius: 20,
+            border: "1px solid rgba(29,158,117,0.3)",
+          }}
+        >
+          Pilote ✓
+        </span>
+      );
+    }
+    if (status.hasActiveSubscription) {
+      return (
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 600,
+            background: "rgba(29,158,117,0.2)",
+            color: "#1d9e75",
+            padding: "3px 8px",
+            borderRadius: 20,
+            border: "1px solid rgba(29,158,117,0.3)",
+          }}
+        >
+          Actif ✓
+        </span>
+      );
+    }
+    return (
+      <span
+        style={{
+          fontSize: 11,
+          fontWeight: 600,
+          background: "rgba(245,158,11,0.15)",
+          color: "#f59e0b",
+          padding: "3px 8px",
+          borderRadius: 20,
+          border: "1px solid rgba(245,158,11,0.3)",
+        }}
+      >
+        S'abonner
+      </span>
+    );
+  }
+
   if (status.isPilotBypass) {
     return (
       <div className="flex items-center gap-2 px-3 py-2 bg-green-50 border border-green-200 rounded-xl">
@@ -33,7 +86,8 @@ export function SubscriptionStatus({ status, onSubscribe }: Props) {
   if (status.hasActiveSubscription && status.tierId) {
     const expiresDate = status.expiresAt
       ? new Date(status.expiresAt).toLocaleDateString("fr-FR", {
-          day: "2-digit", month: "long",
+          day: "2-digit",
+          month: "long",
         })
       : null;
     return (
