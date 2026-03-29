@@ -978,3 +978,85 @@ export const useAdvanceTpPhase = <
 > => {
   return useMutation(getAdvanceTpPhaseMutationOptions(options));
 };
+
+/**
+ * Returns the custom HTML5 simulation for a TP fiche as text/html. Response is cached aggressively — sims are immutable once deployed. Returns 404 if the TP fiche has no custom sim (use phetSimUrl instead for PC fiches).
+
+ */
+export const getGetTpSimUrl = (id: string) => {
+  return `/api/tp/${id}/sim`;
+};
+
+export const getTpSim = async (
+  id: string,
+  options?: RequestInit,
+): Promise<string> => {
+  return customFetch<string>(getGetTpSimUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetTpSimQueryKey = (id: string) => {
+  return [`/api/tp/${id}/sim`] as const;
+};
+
+export const getGetTpSimQueryOptions = <
+  TData = Awaited<ReturnType<typeof getTpSim>>,
+  TError = ErrorType<NotFound>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getTpSim>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetTpSimQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getTpSim>>> = ({
+    signal,
+  }) => getTpSim(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getTpSim>>, TError, TData> & {
+    queryKey: QueryKey;
+  };
+};
+
+export type GetTpSimQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getTpSim>>
+>;
+export type GetTpSimQueryError = ErrorType<NotFound>;
+
+export function useGetTpSim<
+  TData = Awaited<ReturnType<typeof getTpSim>>,
+  TError = ErrorType<NotFound>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getTpSim>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetTpSimQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}

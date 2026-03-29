@@ -197,3 +197,11 @@ export const AdvanceTpPhaseResponse = zod.object({
     .boolean()
     .describe("True when analyse phase is complete — all three phases done"),
 });
+
+/**
+ * Returns the custom HTML5 simulation for a TP fiche as text/html. Response is cached aggressively — sims are immutable once deployed. Returns 404 if the TP fiche has no custom sim (use phetSimUrl instead for PC fiches).
+
+ */
+export const GetTpSimParams = zod.object({
+  id: zod.coerce.string(),
+});

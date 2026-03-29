@@ -4,6 +4,7 @@ import curriculumRouter from "./curriculum";
 import teachersRouter from "./teachers";
 import tutorRouter from "./tutor";
 import tpRouter from "./tp";
+import simRouter from "./sim";
 
 const router = Router();
 
@@ -12,5 +13,6 @@ router.use("/curriculum", curriculumRouter);
 router.use("/teachers", teachersRouter);
 router.use("/tutor", tutorRouter);
 router.use("/tp", tpRouter);
+router.use("/tp", simRouter);
 
 export default router;

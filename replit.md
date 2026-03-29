@@ -185,9 +185,50 @@ Generated Zod schemas. Barrel at `src/index.ts` re-exports everything from `./ge
 
 **Dependency added:** `@anthropic-ai/sdk ^0.39.0`
 
-## Stage 3 — Next Steps
+## Stage 3 — Completed ✅
 
+### Virtual Laboratory
+
+**Data migration:**
+- Removed orphaned CI-TP-SVT-3E-01 (VIH has no DPFC TP fiche — leçon only)
+- Seeded CI-TP-SVT-3E-15/16/17 (dégradation des sols — pente/nature/couvert) with three-phase prompts
+- Injected custom HTML5 simulation (~7 KB each) into all three records via inject-sims script
+
+**New API endpoint:**
+- `GET /api/tp/:id/sim` — serves custom HTML5 simulation (text/html, Cache-Control: 7 days immutable)
+- Returns 404 with JSON for PhET-only fiches or missing records
+- Route: `artifacts/api-server/src/routes/sim.ts`, mounted at `/tp` alongside tp.ts
+
+**Custom simulation architecture (`scripts/src/sims/sol-degradation.ts`):**
+- Three variants from a single `buildSolDegradationSim(variant)` function
+- Each variant: two side-by-side setups, animated water pour, particles collected, results table, conclusion block
+- Variant-specific: labels, colors, incline transform, végétation SVG, resultat values, French conclusion text
+- Conclusion text uses exact DPFC exploitation des résultats language
+
+**VirtualLab React component (`artifacts/web-app/src/components/VirtualLab/`):**
+- Three-phase supervisor flow: prediction → observation → analyse with visual phase indicator
+- PhET fiches: embed via `phetSimUrl` in sandboxed iframe; CC BY 4.0 attribution strip (non-dismissible)
+- Custom sim fiches: embed via `/api/tp/:id/sim` in sandboxed iframe (allow-scripts only)
+- SSE streaming chat; student-triggered phase advance; TP completion state
+- Accessible in `artifacts/web-app/src/components/VirtualLab/index.ts`
+
+**PWA service worker (`artifacts/web-app/public/sw.js`):**
+- Cache-first for `/api/tp/*/sim` and `phet.colorado.edu` (immutable content)
+- Network-first for `/api/*` (session data, PII — never cached)
+- Network-first with cache fallback for app shell
+- Registration gated on `import.meta.env.PROD` (skipped in Replit dev)
+- `manifest.json` with Edukaci branding, theme-color `#1d9e75`
+
+**Scripts added to `scripts/package.json`:**
+- `migrate-stage3` — deletes VIH fiche, seeds TP 15–17 with null customSimHtml
+- `inject-sims` — builds HTML5 sims from sol-degradation.ts, writes to DB (run AFTER migrate-stage3)
+
+**New artifact:**
+- `artifacts/web-app/` — React + Vite frontend at `/web-app/` (port dynamic, reads PORT env)
+
+## Stage 4 — Next Steps
+
+- Teacher workspace: flagged session surfacing, teacher-controlled phase advance
 - WhatsApp parent notification via Orange CI SMS gateway
-- SVT TP custom HTML5 simulation (customSimRequired=true)
 - Student-facing progress API — `/api/students/:id/progress`
-- Teacher dashboard — flagged session surfacing
+- Remaining 14 custom sims (nutrition/blood series — CI-TP-SVT-3E-01 through -14)

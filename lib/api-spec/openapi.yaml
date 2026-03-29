@@ -281,6 +281,35 @@ paths:
               schema:
                 $ref: "#/components/schemas/NotFound"
 
+  /tp/{id}/sim:
+    get:
+      operationId: getTpSim
+      tags: [tp]
+      description: >
+        Returns the custom HTML5 simulation for a TP fiche as text/html.
+        Response is cached aggressively — sims are immutable once deployed.
+        Returns 404 if the TP fiche has no custom sim (use phetSimUrl instead
+        for PC fiches).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Custom HTML5 simulation for the TP fiche
+          content:
+            text/html:
+              schema:
+                type: string
+        "404":
+          description: No custom sim available for this TP fiche
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
 components:
   schemas:
     HealthStatus:
