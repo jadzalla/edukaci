@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { teachers, schools, teacherStudents, lecons } from "@workspace/db/schema";
-import { eq, count } from "drizzle-orm";
+import { teachers, schools, teacherStudents, lecons, competences } from "@workspace/db/schema";
+import { eq, count, inArray } from "drizzle-orm";
 import { GetTeacherDashboardResponse } from "@workspace/api-zod";
 
 const router: IRouter = Router();
@@ -34,13 +34,34 @@ router.get("/:id/dashboard-data", async (req, res) => {
     .from(teacherStudents)
     .where(eq(teacherStudents.teacherId, id));
 
-  // Quick pick: return up to 5 leçons from assigned subjects for now
-  const quickPickLecons = teacher.subjectAssignments.length > 0
-    ? await db
-        .select()
-        .from(lecons)
-        .limit(5)
-    : [];
+  // Return ALL leçons for the teacher's assigned subjects, joined with competences
+  // to include competenceLibelle. No limit — the 3-tap flow needs the full list.
+  let quickPickLecons: Array<{
+    id: string;
+    leconTitre: string;
+    competenceId: string;
+    competenceLibelle: string;
+    subject: string;
+  }> = [];
+
+  if (teacher.subjectAssignments.length > 0) {
+    quickPickLecons = await db
+      .select({
+        id: lecons.id,
+        leconTitre: lecons.leconTitre,
+        competenceId: lecons.competenceId,
+        competenceLibelle: competences.libelle,
+        subject: competences.subject,
+      })
+      .from(lecons)
+      .innerJoin(competences, eq(lecons.competenceId, competences.id))
+      .where(
+        inArray(
+          competences.subject,
+          teacher.subjectAssignments as string[]
+        )
+      );
+  }
 
   const data = GetTeacherDashboardResponse.parse({
     teacherId: teacher.id,
@@ -53,7 +74,8 @@ router.get("/:id/dashboard-data", async (req, res) => {
       leconId: l.id,
       leconTitre: l.leconTitre,
       competenceId: l.competenceId,
-      subject: l.competenceId.split("-")[1], // extract MATHS/PC/SVT from ID
+      competenceLibelle: l.competenceLibelle,
+      subject: l.subject,
       lastUsed: null,
     })),
   });

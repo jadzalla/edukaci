@@ -1,0 +1,301 @@
+import { Router, type IRouter } from "express";
+import Anthropic from "@anthropic-ai/sdk";
+import { db } from "@workspace/db";
+import {
+  teachers, lecons, competences, teacherStudents,
+  masteryScores, sessions, students,
+} from "@workspace/db/schema";
+import { eq, and, inArray, avg, count, sql } from "drizzle-orm";
+import {
+  GenerateLessonPlanBody,
+  GetClassHeatmapResponse,
+} from "@workspace/api-zod";
+
+const router: IRouter = Router();
+const client = new Anthropic();
+const MODEL = "claude-sonnet-4-6";
+
+// ─── POST /api/teachers/:id/lesson-plan ───────────────────────────────────────
+// Streams a Claude-generated APC lesson plan (teacher-register French).
+// Updates last_prepared_lecon_id on the teacher record (fire-and-forget).
+
+router.post("/:id/lesson-plan", async (req, res) => {
+  const { id } = req.params;
+  const body = GenerateLessonPlanBody.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: "Invalid request body" });
+    return;
+  }
+  const { leconId, className } = body.data;
+
+  const [teacher] = await db.select().from(teachers).where(eq(teachers.id, id));
+  if (!teacher) { res.status(404).json({ error: `Teacher not found: ${id}` }); return; }
+
+  const [lecon] = await db.select().from(lecons).where(eq(lecons.id, leconId));
+  if (!lecon) { res.status(404).json({ error: `Leçon not found: ${leconId}` }); return; }
+
+  const [competence] = await db
+    .select()
+    .from(competences)
+    .where(eq(competences.id, lecon.competenceId));
+
+  if (!competence) { res.status(404).json({ error: "Competence not found" }); return; }
+
+  // Fire-and-forget: update last prepared leçon — don't block the stream
+  db.update(teachers)
+    .set({ lastPreparedLeconId: leconId })
+    .where(eq(teachers.id, id))
+    .catch((err) => req.log.warn(err, "Failed to update lastPreparedLeconId"));
+
+  const habilitesText = (lecon.habilitesContenus as Array<{ habilete: string; contenu: string }>)
+    .map((h) => `• ${h.habilete} : ${h.contenu}`)
+    .join("\n");
+
+  const criteresText = (lecon.criteresEvaluation as string[])
+    .map((c) => `• ${c}`)
+    .join("\n");
+
+  const systemPrompt = `Tu es un expert en ingénierie pédagogique pour le système éducatif ivoirien, \
+maîtrisant l'Approche Par Compétences (APC) de la DPFC. Tu génères des fiches de préparation de \
+cours conformes aux normes DPFC — structurées, opérationnelles, et utilisables directement en classe.
+
+RÈGLES :
+- Rédige UNIQUEMENT en français, niveau professionnel enseignant.
+- Respecte scrupuleusement la structure APC demandée.
+- Ancre chaque phase dans la situation d'apprentissage fournie.
+- Les questions suggérées doivent être Socratiques — elles guident l'élève sans donner la réponse.
+- La durée totale doit correspondre à ${lecon.seancesCount} séance(s) de 55 minutes.
+- Format de sortie : Markdown structuré avec sections claires.`;
+
+  const userPrompt = `Génère une fiche de préparation de cours APC complète pour la leçon suivante.
+
+CLASSE : ${className}
+MATIÈRE : ${competence.subject}
+COMPÉTENCE : ${competence.id} — ${competence.libelle}
+LEÇON : ${lecon.leconTitre}
+NOMBRE DE SÉANCES : ${lecon.seancesCount}
+
+SITUATION D'APPRENTISSAGE :
+${lecon.situationApprentissage}
+
+HABILETÉS ET CONTENUS VISÉS :
+${habilitesText}
+
+CRITÈRES D'ÉVALUATION :
+${criteresText}
+
+---
+
+Structure attendue de la fiche :
+
+## Fiche de préparation — ${lecon.leconTitre}
+
+**Classe :** ${className}  
+**Matière :** ${competence.subject}  
+**Durée :** ${lecon.seancesCount} séance(s) × 55 min  
+**Compétence :** ${competence.libelle}
+
+---
+
+### I. Situation d'apprentissage
+[Reformulation pédagogique de la situation — comment l'introduire aux élèves]
+
+### II. Objectifs de la leçon
+[3 à 5 objectifs opérationnels tirés des habiletés/contenus — formulés en "L'élève sera capable de..."]
+
+### III. Matériel et ressources
+[Liste du matériel nécessaire, ressources documentaires]
+
+### IV. Déroulement pédagogique
+
+#### Phase 1 — Mise en situation (10 min)
+[Comment présenter la situation d'apprentissage. Questions d'amorce Socratiques.]
+
+#### Phase 2 — Exploration / Recherche (25 min)
+[Activités élèves. Travail individuel ou en groupes. Questions guides Socratiques.]
+
+#### Phase 3 — Structuration / Synthèse (15 min)
+[Construction de la leçon avec les élèves. Trace écrite.]
+
+#### Phase 4 — Évaluation formative (5 min)
+[Exercice d'application court aligné sur les critères d'évaluation.]
+
+### V. Critères d'évaluation utilisés
+${criteresText}
+
+### VI. Différenciation pédagogique
+[Adaptation pour élèves en difficulté. Extension pour élèves avancés.]
+
+### VII. Prolongements suggérés
+[Lien avec d'autres leçons. Devoir à la maison possible.]`;
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders();
+
+  try {
+    const stream = await client.messages.stream({
+      model: MODEL,
+      max_tokens: 2048,
+      system: systemPrompt,
+      messages: [{ role: "user", content: userPrompt }],
+    });
+
+    for await (const chunk of stream) {
+      if (
+        chunk.type === "content_block_delta" &&
+        chunk.delta.type === "text_delta"
+      ) {
+        res.write(
+          `data: ${JSON.stringify({ type: "token", delta: chunk.delta.text })}\n\n`
+        );
+      }
+    }
+
+    res.write(`data: ${JSON.stringify({ type: "done" })}\n\n`);
+    res.end();
+  } catch (err) {
+    req.log.error(err, "Lesson plan generation failed");
+    if (!res.headersSent) {
+      res.status(500).json({ error: "Failed to generate lesson plan" });
+    } else {
+      res.write(`data: ${JSON.stringify({ type: "error", message: "Erreur lors de la génération." })}\n\n`);
+      res.end();
+    }
+  }
+});
+
+// ─── GET /api/teachers/:id/heatmap ────────────────────────────────────────────
+// Aggregate mastery scores for the teacher's students, per leçon.
+// Returns empty cells during pilot (no sessions yet) — correct expected behavior.
+
+router.get("/:id/heatmap", async (req, res) => {
+  const { id } = req.params;
+  const { subject } = req.query as { subject?: string };
+
+  const [teacher] = await db.select().from(teachers).where(eq(teachers.id, id));
+  if (!teacher) { res.status(404).json({ error: `Teacher not found: ${id}` }); return; }
+
+  const links = await db
+    .select({ studentId: teacherStudents.studentId })
+    .from(teacherStudents)
+    .where(eq(teacherStudents.teacherId, id));
+
+  const studentIds = links.map((l) => l.studentId);
+  const totalStudents = studentIds.length;
+
+  if (studentIds.length === 0) {
+    const data = GetClassHeatmapResponse.parse({ teacherId: id, totalStudents: 0, cells: [] });
+    res.json(data);
+    return;
+  }
+
+  const scores = await db
+    .select({
+      leconId: masteryScores.leconId,
+      avgScore: avg(masteryScores.score),
+      studentsScored: count(masteryScores.studentId),
+    })
+    .from(masteryScores)
+    .where(inArray(masteryScores.studentId, studentIds))
+    .groupBy(masteryScores.leconId);
+
+  if (scores.length === 0) {
+    const data = GetClassHeatmapResponse.parse({ teacherId: id, totalStudents, cells: [] });
+    res.json(data);
+    return;
+  }
+
+  const scoredLeconIds = scores.map((s) => s.leconId);
+  const leconRows = await db
+    .select({
+      leconId: lecons.id,
+      leconTitre: lecons.leconTitre,
+      competenceId: lecons.competenceId,
+      subject: competences.subject,
+      competenceLibelle: competences.libelle,
+    })
+    .from(lecons)
+    .innerJoin(competences, eq(lecons.competenceId, competences.id))
+    .where(
+      subject
+        ? and(inArray(lecons.id, scoredLeconIds), eq(competences.subject, subject))
+        : inArray(lecons.id, scoredLeconIds)
+    );
+
+  const leconMap = new Map(leconRows.map((l) => [l.leconId, l]));
+
+  const cells = scores
+    .filter((s) => leconMap.has(s.leconId))
+    .map((s) => {
+      const meta = leconMap.get(s.leconId)!;
+      return {
+        leconId: s.leconId,
+        leconTitre: meta.leconTitre,
+        competenceId: meta.competenceId,
+        competenceLibelle: meta.competenceLibelle,
+        subject: meta.subject,
+        averageScore: Math.round(Number(s.avgScore) || 0),
+        studentsScored: Number(s.studentsScored),
+        totalStudents,
+      };
+    });
+
+  const data = GetClassHeatmapResponse.parse({ teacherId: id, totalStudents, cells });
+  res.json(data);
+});
+
+// ─── GET /api/teachers/:id/flagged-sessions ───────────────────────────────────
+// Sessions where the flag_for_teacher tool was invoked (Stage 2).
+
+router.get("/:id/flagged-sessions", async (req, res) => {
+  const { id } = req.params;
+
+  const [teacher] = await db.select().from(teachers).where(eq(teachers.id, id));
+  if (!teacher) { res.status(404).json({ error: `Teacher not found: ${id}` }); return; }
+
+  const links = await db
+    .select({ studentId: teacherStudents.studentId })
+    .from(teacherStudents)
+    .where(eq(teacherStudents.teacherId, id));
+
+  const studentIds = links.map((l) => l.studentId);
+  if (studentIds.length === 0) { res.json([]); return; }
+
+  const flagged = await db
+    .select({
+      sessionId: sessions.id,
+      studentId: sessions.studentId,
+      studentName: students.fullName,
+      leconId: sessions.leconId,
+      leconTitre: lecons.leconTitre,
+      flagReason: sessions.flagReason,
+      flaggedAt: sessions.startedAt,
+    })
+    .from(sessions)
+    .innerJoin(students, eq(sessions.studentId, students.id))
+    .leftJoin(lecons, eq(sessions.leconId, lecons.id))
+    .where(
+      and(
+        inArray(sessions.studentId, studentIds),
+        eq(sessions.flaggedForTeacher, true)
+      )
+    )
+    .orderBy(sql`${sessions.startedAt} desc`)
+    .limit(50);
+
+  res.json(
+    flagged.map((f) => ({
+      sessionId: f.sessionId,
+      studentId: f.studentId,
+      studentName: f.studentName,
+      leconId: f.leconId ?? null,
+      leconTitre: f.leconTitre ?? null,
+      flagReason: f.flagReason ?? null,
+      flaggedAt: f.flaggedAt?.toISOString() ?? new Date().toISOString(),
+    }))
+  );
+});
+
+export default router;

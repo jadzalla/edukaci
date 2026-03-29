@@ -76,6 +76,7 @@ export interface QuickPickOption {
   leconId: string;
   leconTitre: string;
   competenceId: string;
+  competenceLibelle: string;
   subject: string;
   lastUsed?: string | null;
 }
@@ -156,6 +157,42 @@ export interface AdvancePhaseResponse {
   isComplete: boolean;
 }
 
+export interface LessonPlanRequest {
+  /** e.g. CI-MATHS-3E-C01-L05 */
+  leconId: string;
+  /** e.g. "3ème A" */
+  className: string;
+}
+
+export interface HeatmapCell {
+  leconId: string;
+  leconTitre: string;
+  competenceId: string;
+  competenceLibelle: string;
+  subject: string;
+  /** 0–100, average across all students with a score record */
+  averageScore: number;
+  /** number of students who have at least one session on this leçon */
+  studentsScored: number;
+  totalStudents: number;
+}
+
+export interface HeatmapData {
+  teacherId: string;
+  totalStudents: number;
+  cells: HeatmapCell[];
+}
+
+export interface FlaggedSession {
+  sessionId: string;
+  studentId: string;
+  studentName: string;
+  leconId?: string | null;
+  leconTitre?: string | null;
+  flagReason?: string | null;
+  flaggedAt: string;
+}
+
 export type ListCompetencesParams = {
   subject?: ListCompetencesSubject;
 };
@@ -177,6 +214,19 @@ export type ListTpFichesSubject =
   (typeof ListTpFichesSubject)[keyof typeof ListTpFichesSubject];
 
 export const ListTpFichesSubject = {
+  PC: "PC",
+  SVT: "SVT",
+} as const;
+
+export type GetClassHeatmapParams = {
+  subject?: GetClassHeatmapSubject;
+};
+
+export type GetClassHeatmapSubject =
+  (typeof GetClassHeatmapSubject)[keyof typeof GetClassHeatmapSubject];
+
+export const GetClassHeatmapSubject = {
+  MATHS: "MATHS",
   PC: "PC",
   SVT: "SVT",
 } as const;

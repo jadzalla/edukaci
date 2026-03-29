@@ -126,6 +126,7 @@ export const GetTeacherDashboardResponse = zod.object({
       leconId: zod.string(),
       leconTitre: zod.string(),
       competenceId: zod.string(),
+      competenceLibelle: zod.string(),
       subject: zod.string(),
       lastUsed: zod.coerce.date().nullish(),
     }),
@@ -205,3 +206,72 @@ export const AdvanceTpPhaseResponse = zod.object({
 export const GetTpSimParams = zod.object({
   id: zod.coerce.string(),
 });
+
+/**
+ * Generates an APC-format lesson plan for the specified leçon. Streams the response as Server-Sent Events (same format as tutor/message). Updates teachers.last_prepared_lecon_id on call.
+
+ */
+export const GenerateLessonPlanParams = zod.object({
+  id: zod.coerce.string().uuid(),
+});
+
+export const GenerateLessonPlanBody = zod.object({
+  leconId: zod.string().describe("e.g. CI-MATHS-3E-C01-L05"),
+  className: zod.string().describe('e.g. \"3ème A\"'),
+});
+
+/**
+ * Returns aggregate mastery scores for all students in the teacher's classes, grouped by competence and leçon. Only includes leçons where at least one student has a mastery score record.
+
+ */
+export const GetClassHeatmapParams = zod.object({
+  id: zod.coerce.string().uuid(),
+});
+
+export const GetClassHeatmapQueryParams = zod.object({
+  subject: zod.enum(["MATHS", "PC", "SVT"]).optional(),
+});
+
+export const GetClassHeatmapResponse = zod.object({
+  teacherId: zod.string().uuid(),
+  totalStudents: zod.number(),
+  cells: zod.array(
+    zod.object({
+      leconId: zod.string(),
+      leconTitre: zod.string(),
+      competenceId: zod.string(),
+      competenceLibelle: zod.string(),
+      subject: zod.string(),
+      averageScore: zod
+        .number()
+        .describe("0–100, average across all students with a score record"),
+      studentsScored: zod
+        .number()
+        .describe(
+          "number of students who have at least one session on this leçon",
+        ),
+      totalStudents: zod.number(),
+    }),
+  ),
+});
+
+/**
+ * Returns sessions flagged for teacher attention via the flag_for_teacher tool in Stage 2. Ordered by most recent first.
+
+ */
+export const GetFlaggedSessionsParams = zod.object({
+  id: zod.coerce.string().uuid(),
+});
+
+export const GetFlaggedSessionsResponseItem = zod.object({
+  sessionId: zod.string().uuid(),
+  studentId: zod.string().uuid(),
+  studentName: zod.string(),
+  leconId: zod.string().nullish(),
+  leconTitre: zod.string().nullish(),
+  flagReason: zod.string().nullish(),
+  flaggedAt: zod.coerce.date(),
+});
+export const GetFlaggedSessionsResponse = zod.array(
+  GetFlaggedSessionsResponseItem,
+);

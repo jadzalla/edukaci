@@ -226,9 +226,52 @@ Generated Zod schemas. Barrel at `src/index.ts` re-exports everything from `./ge
 **New artifact:**
 - `artifacts/web-app/` — React + Vite frontend at `/web-app/` (port dynamic, reads PORT env)
 
-## Stage 4 — Next Steps
+## Stage 4 — Completed ✅
 
-- Teacher workspace: flagged session surfacing, teacher-controlled phase advance
-- WhatsApp parent notification via Orange CI SMS gateway
+### Teacher Workspace
+
+**Bug fix (pre-execution):**
+- `routes/teachers.ts` — removed `.limit(5)`, added `innerJoin(competences)`, now returns ALL leçons for teacher's assigned subjects with `competenceLibelle` field
+- `QuickPickOption` OpenAPI schema updated to include `competenceLibelle` (required)
+
+**New OpenAPI paths (3):**
+- `POST /teachers/{id}/lesson-plan` — SSE stream, operationId `generateLessonPlan`, tag `teachers-workspace`
+- `GET /teachers/{id}/heatmap` — operationId `getClassHeatmap`, optional `subject` filter
+- `GET /teachers/{id}/flagged-sessions` — operationId `getFlaggedSessions`, most recent first
+
+**New OpenAPI schemas (4):** `LessonPlanRequest`, `HeatmapCell`, `HeatmapData`, `FlaggedSession`
+
+**Codegen fix:** `lib/api-zod/src/index.ts` updated to use explicit named `export type { ... }` to avoid `GetClassHeatmapParams` conflict between Zod schema in `api.ts` and TypeScript type in `types/`
+
+**New API route (`routes/teachersWorkspace.ts`):**
+- `POST /:id/lesson-plan` — true streaming (no buffer, no Socratic validator), teacher-register French, APC 7-section structure, `last_prepared_lecon_id` fire-and-forget update, `GenerateLessonPlanBody` Zod validation
+- `GET /:id/heatmap` — aggregates `masteryScores` per leçon for teacher's students; returns `GetClassHeatmapResponse`; correct empty state when no sessions exist
+- `GET /:id/flagged-sessions` — joins sessions + students + lecons; `flaggedForTeacher=true` filter; `orderBy startedAt desc`; limit 50
+- Mounted at `/teachers` alongside existing `teachersRouter` (no path conflict)
+
+**React components (`artifacts/web-app/src/components/TeacherWorkspace/`):**
+- `LessonPlanGenerator.tsx` — 3-tap flow: subject → competence → leçon → generation; SSE reader; copy-to-clipboard with "Copié ✓" feedback; breadcrumb progress; "Nouvelle fiche" reset
+- `MasteryHeatmap.tsx` — grouped by subject/competence; color bands (green ≥70, amber 40–69, red <40); correct empty state message
+- `FlaggedSessionsList.tsx` — red card per session, student name + leçon + flagReason + date; correct empty state
+- `TeacherWorkspace.tsx` — 3-tab container (Fiche de cours / Maîtrise / Signalements); parallel data fetch on mount; tab badge on flagged count; header shows teacher fullName
+- `index.ts` — barrel: `export { TeacherWorkspace }`
+
+**App routing (`artifacts/web-app/src/App.tsx`):**
+- Wouter route `/teacher/:teacherId` → `TeacherPage` → `TeacherWorkspace` with `apiBase`
+- `API_BASE` built from `import.meta.env.BASE_URL` (path-prefixed, no hardcoded port)
+- No auth in Stage 4: pilot teachers access via direct URL with embedded teacherId
+
+**Verification (all pass):**
+- `dashboard-data`: 8 quickPickOptions, limit removed, `competenceLibelle` present ✓
+- Heatmap: `{teacherId, totalStudents:0, cells:[]}` — correct pilot empty state ✓
+- Flagged sessions: `[]` — correct pilot empty state ✓
+- Lesson plan SSE: 5826 chars, done event, all APC sections, French throughout, Bissap/Gnamancou referenced, Socratic questions guide without revealing ✓
+- `last_prepared_lecon_id` updated to `CI-MATHS-3E-C01-L05` ✓
+- TypeScript: 0 errors in api-server, 0 errors in web-app ✓
+
+## Stage 5 — Next Steps
+
+- BEPC assessment + mock exam module
 - Student-facing progress API — `/api/students/:id/progress`
+- WhatsApp parent notification via Orange CI SMS gateway
 - Remaining 14 custom sims (nutrition/blood series — CI-TP-SVT-3E-01 through -14)

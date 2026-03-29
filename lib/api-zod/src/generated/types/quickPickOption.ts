@@ -9,6 +9,7 @@ export interface QuickPickOption {
   leconId: string;
   leconTitre: string;
   competenceId: string;
+  competenceLibelle: string;
   subject: string;
   lastUsed?: Date | null;
 }

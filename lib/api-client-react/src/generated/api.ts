@@ -20,8 +20,12 @@ import type {
   AdvancePhaseResponse,
   CompetenceDetail,
   CompetenceSummary,
+  FlaggedSession,
+  GetClassHeatmapParams,
   HealthStatus,
+  HeatmapData,
   LeconDetail,
+  LessonPlanRequest,
   ListCompetencesParams,
   ListTpFichesParams,
   NotFound,
@@ -1053,6 +1057,281 @@ export function useGetTpSim<
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetTpSimQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Generates an APC-format lesson plan for the specified leçon. Streams the response as Server-Sent Events (same format as tutor/message). Updates teachers.last_prepared_lecon_id on call.
+
+ */
+export const getGenerateLessonPlanUrl = (id: string) => {
+  return `/api/teachers/${id}/lesson-plan`;
+};
+
+export const generateLessonPlan = async (
+  id: string,
+  lessonPlanRequest: LessonPlanRequest,
+  options?: RequestInit,
+): Promise<string> => {
+  return customFetch<string>(getGenerateLessonPlanUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(lessonPlanRequest),
+  });
+};
+
+export const getGenerateLessonPlanMutationOptions = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof generateLessonPlan>>,
+    TError,
+    { id: string; data: BodyType<LessonPlanRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof generateLessonPlan>>,
+  TError,
+  { id: string; data: BodyType<LessonPlanRequest> },
+  TContext
+> => {
+  const mutationKey = ["generateLessonPlan"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof generateLessonPlan>>,
+    { id: string; data: BodyType<LessonPlanRequest> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return generateLessonPlan(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GenerateLessonPlanMutationResult = NonNullable<
+  Awaited<ReturnType<typeof generateLessonPlan>>
+>;
+export type GenerateLessonPlanMutationBody = BodyType<LessonPlanRequest>;
+export type GenerateLessonPlanMutationError = ErrorType<NotFound>;
+
+export const useGenerateLessonPlan = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof generateLessonPlan>>,
+    TError,
+    { id: string; data: BodyType<LessonPlanRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof generateLessonPlan>>,
+  TError,
+  { id: string; data: BodyType<LessonPlanRequest> },
+  TContext
+> => {
+  return useMutation(getGenerateLessonPlanMutationOptions(options));
+};
+
+/**
+ * Returns aggregate mastery scores for all students in the teacher's classes, grouped by competence and leçon. Only includes leçons where at least one student has a mastery score record.
+
+ */
+export const getGetClassHeatmapUrl = (
+  id: string,
+  params?: GetClassHeatmapParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/teachers/${id}/heatmap?${stringifiedParams}`
+    : `/api/teachers/${id}/heatmap`;
+};
+
+export const getClassHeatmap = async (
+  id: string,
+  params?: GetClassHeatmapParams,
+  options?: RequestInit,
+): Promise<HeatmapData> => {
+  return customFetch<HeatmapData>(getGetClassHeatmapUrl(id, params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetClassHeatmapQueryKey = (
+  id: string,
+  params?: GetClassHeatmapParams,
+) => {
+  return [`/api/teachers/${id}/heatmap`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetClassHeatmapQueryOptions = <
+  TData = Awaited<ReturnType<typeof getClassHeatmap>>,
+  TError = ErrorType<NotFound>,
+>(
+  id: string,
+  params?: GetClassHeatmapParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getClassHeatmap>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetClassHeatmapQueryKey(id, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getClassHeatmap>>> = ({
+    signal,
+  }) => getClassHeatmap(id, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getClassHeatmap>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetClassHeatmapQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getClassHeatmap>>
+>;
+export type GetClassHeatmapQueryError = ErrorType<NotFound>;
+
+export function useGetClassHeatmap<
+  TData = Awaited<ReturnType<typeof getClassHeatmap>>,
+  TError = ErrorType<NotFound>,
+>(
+  id: string,
+  params?: GetClassHeatmapParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getClassHeatmap>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetClassHeatmapQueryOptions(id, params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Returns sessions flagged for teacher attention via the flag_for_teacher tool in Stage 2. Ordered by most recent first.
+
+ */
+export const getGetFlaggedSessionsUrl = (id: string) => {
+  return `/api/teachers/${id}/flagged-sessions`;
+};
+
+export const getFlaggedSessions = async (
+  id: string,
+  options?: RequestInit,
+): Promise<FlaggedSession[]> => {
+  return customFetch<FlaggedSession[]>(getGetFlaggedSessionsUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetFlaggedSessionsQueryKey = (id: string) => {
+  return [`/api/teachers/${id}/flagged-sessions`] as const;
+};
+
+export const getGetFlaggedSessionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getFlaggedSessions>>,
+  TError = ErrorType<NotFound>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getFlaggedSessions>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetFlaggedSessionsQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getFlaggedSessions>>
+  > = ({ signal }) => getFlaggedSessions(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getFlaggedSessions>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetFlaggedSessionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getFlaggedSessions>>
+>;
+export type GetFlaggedSessionsQueryError = ErrorType<NotFound>;
+
+export function useGetFlaggedSessions<
+  TData = Awaited<ReturnType<typeof getFlaggedSessions>>,
+  TError = ErrorType<NotFound>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getFlaggedSessions>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetFlaggedSessionsQueryOptions(id, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

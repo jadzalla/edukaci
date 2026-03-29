@@ -10,6 +10,7 @@ tags:
   - name: teachers
   - name: tutor
   - name: tp
+  - name: teachers-workspace
 
 paths:
   /healthz:
@@ -310,6 +311,106 @@ paths:
               schema:
                 $ref: "#/components/schemas/NotFound"
 
+  /teachers/{id}/lesson-plan:
+    post:
+      operationId: generateLessonPlan
+      tags: [teachers-workspace]
+      description: >
+        Generates an APC-format lesson plan for the specified leçon.
+        Streams the response as Server-Sent Events (same format as tutor/message).
+        Updates teachers.last_prepared_lecon_id on call.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LessonPlanRequest"
+      responses:
+        "200":
+          description: SSE stream of token events
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "404":
+          description: Teacher or leçon not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
+  /teachers/{id}/heatmap:
+    get:
+      operationId: getClassHeatmap
+      tags: [teachers-workspace]
+      description: >
+        Returns aggregate mastery scores for all students in the teacher's
+        classes, grouped by competence and leçon. Only includes leçons where
+        at least one student has a mastery score record.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: subject
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [MATHS, PC, SVT]
+      responses:
+        "200":
+          description: Heatmap data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HeatmapData"
+        "404":
+          description: Teacher not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
+  /teachers/{id}/flagged-sessions:
+    get:
+      operationId: getFlaggedSessions
+      tags: [teachers-workspace]
+      description: >
+        Returns sessions flagged for teacher attention via the flag_for_teacher
+        tool in Stage 2. Ordered by most recent first.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: List of flagged sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FlaggedSession"
+        "404":
+          description: Teacher not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
 components:
   schemas:
     HealthStatus:
@@ -461,13 +562,15 @@ components:
           type: string
         competenceId:
           type: string
+        competenceLibelle:
+          type: string
         subject:
           type: string
         lastUsed:
           type: string
           format: date-time
           nullable: true
-      required: [leconId, leconTitre, competenceId, subject]
+      required: [leconId, leconTitre, competenceId, competenceLibelle, subject]
 
     TeacherDashboard:
       type: object
@@ -591,3 +694,77 @@ components:
           type: boolean
           description: True when analyse phase is complete — all three phases done
       required: [sessionId, isComplete]
+
+    LessonPlanRequest:
+      type: object
+      properties:
+        leconId:
+          type: string
+          description: e.g. CI-MATHS-3E-C01-L05
+        className:
+          type: string
+          description: e.g. "3ème A"
+      required: [leconId, className]
+
+    HeatmapCell:
+      type: object
+      properties:
+        leconId:
+          type: string
+        leconTitre:
+          type: string
+        competenceId:
+          type: string
+        competenceLibelle:
+          type: string
+        subject:
+          type: string
+        averageScore:
+          type: number
+          description: 0–100, average across all students with a score record
+        studentsScored:
+          type: integer
+          description: number of students who have at least one session on this leçon
+        totalStudents:
+          type: integer
+      required: [leconId, leconTitre, competenceId, competenceLibelle,
+                 subject, averageScore, studentsScored, totalStudents]
+
+    HeatmapData:
+      type: object
+      properties:
+        teacherId:
+          type: string
+          format: uuid
+        totalStudents:
+          type: integer
+        cells:
+          type: array
+          items:
+            $ref: "#/components/schemas/HeatmapCell"
+      required: [teacherId, totalStudents, cells]
+
+    FlaggedSession:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        studentId:
+          type: string
+          format: uuid
+        studentName:
+          type: string
+        leconId:
+          type: string
+          nullable: true
+        leconTitre:
+          type: string
+          nullable: true
+        flagReason:
+          type: string
+          nullable: true
+        flaggedAt:
+          type: string
+          format: date-time
+      required: [sessionId, studentId, studentName, flaggedAt]
