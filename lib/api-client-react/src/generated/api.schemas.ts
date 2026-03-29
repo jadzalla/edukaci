@@ -90,6 +90,72 @@ export interface TeacherDashboard {
   quickPickOptions: QuickPickOption[];
 }
 
+export interface StartTutorRequest {
+  studentId: string;
+  leconId: string;
+}
+
+export interface StartTutorResponse {
+  sessionId: string;
+  /** First message Claude sends — student never sees a blank input */
+  sessionOpener: string;
+  leconTitre: string;
+  competenceLibelle: string;
+  /** Current mastery score 0-100 for this leçon */
+  currentMastery: number;
+}
+
+export interface StartTpRequest {
+  studentId: string;
+  tpFicheId: string;
+}
+
+export type StartTpResponseCurrentPhase =
+  (typeof StartTpResponseCurrentPhase)[keyof typeof StartTpResponseCurrentPhase];
+
+export const StartTpResponseCurrentPhase = {
+  prediction: "prediction",
+  observation: "observation",
+  analyse: "analyse",
+} as const;
+
+export interface StartTpResponse {
+  sessionId: string;
+  currentPhase: StartTpResponseCurrentPhase;
+  /** The TP supervisor opening question for the current phase */
+  phasePrompt: string;
+  tpTitre: string;
+  phetSimUrl?: string | null;
+  customSimRequired: boolean;
+}
+
+export interface SendMessageRequest {
+  sessionId: string;
+  /** @minLength 1 */
+  message: string;
+}
+
+export interface AdvancePhaseRequest {
+  sessionId: string;
+}
+
+export type AdvancePhaseResponseNextPhase =
+  | (typeof AdvancePhaseResponseNextPhase)[keyof typeof AdvancePhaseResponseNextPhase]
+  | null;
+
+export const AdvancePhaseResponseNextPhase = {
+  observation: "observation",
+  analyse: "analyse",
+} as const;
+
+export interface AdvancePhaseResponse {
+  sessionId: string;
+  nextPhase?: AdvancePhaseResponseNextPhase;
+  phasePrompt?: string | null;
+  /** True when analyse phase is complete — all three phases done */
+  isComplete: boolean;
+}
+
 export type ListCompetencesParams = {
   subject?: ListCompetencesSubject;
 };

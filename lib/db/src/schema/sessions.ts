@@ -1,5 +1,5 @@
 import {
-  pgTable, uuid, text, integer, jsonb, timestamp,
+  pgTable, uuid, text, integer, jsonb, timestamp, boolean,
 } from "drizzle-orm/pg-core";
 import { students } from "./users";
 import { lecons, tpFiches } from "./curriculum";
@@ -23,6 +23,8 @@ export const sessions = pgTable("sessions", {
   conversationHistory: jsonb("conversation_history").notNull().$type<
     Array<{ role: "user" | "assistant"; content: string; timestamp: string }>
   >(),
+  flaggedForTeacher: boolean("flagged_for_teacher").notNull().default(false),
+  flagReason: text("flag_reason"),
   startedAt: timestamp("started_at").defaultNow().notNull(),
   endedAt: timestamp("ended_at"),
 });

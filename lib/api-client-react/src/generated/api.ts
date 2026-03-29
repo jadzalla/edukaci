@@ -4,15 +4,20 @@
  * Api
  * OpenAPI spec version: 0.1.0
  */
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
+  MutationFunction,
   QueryFunction,
   QueryKey,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult,
 } from "@tanstack/react-query";
 
 import type {
+  AdvancePhaseRequest,
+  AdvancePhaseResponse,
   CompetenceDetail,
   CompetenceSummary,
   HealthStatus,
@@ -20,12 +25,17 @@ import type {
   ListCompetencesParams,
   ListTpFichesParams,
   NotFound,
+  SendMessageRequest,
+  StartTpRequest,
+  StartTpResponse,
+  StartTutorRequest,
+  StartTutorResponse,
   TeacherDashboard,
   TpFiche,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
-import type { ErrorType } from "../custom-fetch";
+import type { ErrorType, BodyType } from "../custom-fetch";
 
 type AwaitedInput<T> = PromiseLike<T> | T;
 
@@ -560,3 +570,411 @@ export function useGetTeacherDashboard<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+export const getStartTutorSessionUrl = () => {
+  return `/api/tutor/start`;
+};
+
+export const startTutorSession = async (
+  startTutorRequest: StartTutorRequest,
+  options?: RequestInit,
+): Promise<StartTutorResponse> => {
+  return customFetch<StartTutorResponse>(getStartTutorSessionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(startTutorRequest),
+  });
+};
+
+export const getStartTutorSessionMutationOptions = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof startTutorSession>>,
+    TError,
+    { data: BodyType<StartTutorRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof startTutorSession>>,
+  TError,
+  { data: BodyType<StartTutorRequest> },
+  TContext
+> => {
+  const mutationKey = ["startTutorSession"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof startTutorSession>>,
+    { data: BodyType<StartTutorRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return startTutorSession(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StartTutorSessionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof startTutorSession>>
+>;
+export type StartTutorSessionMutationBody = BodyType<StartTutorRequest>;
+export type StartTutorSessionMutationError = ErrorType<NotFound>;
+
+export const useStartTutorSession = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof startTutorSession>>,
+    TError,
+    { data: BodyType<StartTutorRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof startTutorSession>>,
+  TError,
+  { data: BodyType<StartTutorRequest> },
+  TContext
+> => {
+  return useMutation(getStartTutorSessionMutationOptions(options));
+};
+
+/**
+ * Sends a student message and streams the Socratic tutor response as Server-Sent Events. Each event is a JSON line prefixed with "data: ". Event types: token (partial text), tool_use (tool invocation), done (session state), error (failure).
+
+ */
+export const getSendTutorMessageUrl = () => {
+  return `/api/tutor/message`;
+};
+
+export const sendTutorMessage = async (
+  sendMessageRequest: SendMessageRequest,
+  options?: RequestInit,
+): Promise<string> => {
+  return customFetch<string>(getSendTutorMessageUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sendMessageRequest),
+  });
+};
+
+export const getSendTutorMessageMutationOptions = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendTutorMessage>>,
+    TError,
+    { data: BodyType<SendMessageRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sendTutorMessage>>,
+  TError,
+  { data: BodyType<SendMessageRequest> },
+  TContext
+> => {
+  const mutationKey = ["sendTutorMessage"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sendTutorMessage>>,
+    { data: BodyType<SendMessageRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return sendTutorMessage(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SendTutorMessageMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sendTutorMessage>>
+>;
+export type SendTutorMessageMutationBody = BodyType<SendMessageRequest>;
+export type SendTutorMessageMutationError = ErrorType<NotFound>;
+
+export const useSendTutorMessage = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendTutorMessage>>,
+    TError,
+    { data: BodyType<SendMessageRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof sendTutorMessage>>,
+  TError,
+  { data: BodyType<SendMessageRequest> },
+  TContext
+> => {
+  return useMutation(getSendTutorMessageMutationOptions(options));
+};
+
+export const getStartTpSessionUrl = () => {
+  return `/api/tp/start`;
+};
+
+export const startTpSession = async (
+  startTpRequest: StartTpRequest,
+  options?: RequestInit,
+): Promise<StartTpResponse> => {
+  return customFetch<StartTpResponse>(getStartTpSessionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(startTpRequest),
+  });
+};
+
+export const getStartTpSessionMutationOptions = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof startTpSession>>,
+    TError,
+    { data: BodyType<StartTpRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof startTpSession>>,
+  TError,
+  { data: BodyType<StartTpRequest> },
+  TContext
+> => {
+  const mutationKey = ["startTpSession"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof startTpSession>>,
+    { data: BodyType<StartTpRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return startTpSession(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StartTpSessionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof startTpSession>>
+>;
+export type StartTpSessionMutationBody = BodyType<StartTpRequest>;
+export type StartTpSessionMutationError = ErrorType<NotFound>;
+
+export const useStartTpSession = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof startTpSession>>,
+    TError,
+    { data: BodyType<StartTpRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof startTpSession>>,
+  TError,
+  { data: BodyType<StartTpRequest> },
+  TContext
+> => {
+  return useMutation(getStartTpSessionMutationOptions(options));
+};
+
+/**
+ * Sends a student message during a TP session and streams the TP supervisor response as Server-Sent Events. Same event format as /tutor/message.
+
+ */
+export const getSendTpMessageUrl = () => {
+  return `/api/tp/message`;
+};
+
+export const sendTpMessage = async (
+  sendMessageRequest: SendMessageRequest,
+  options?: RequestInit,
+): Promise<string> => {
+  return customFetch<string>(getSendTpMessageUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sendMessageRequest),
+  });
+};
+
+export const getSendTpMessageMutationOptions = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendTpMessage>>,
+    TError,
+    { data: BodyType<SendMessageRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sendTpMessage>>,
+  TError,
+  { data: BodyType<SendMessageRequest> },
+  TContext
+> => {
+  const mutationKey = ["sendTpMessage"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sendTpMessage>>,
+    { data: BodyType<SendMessageRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return sendTpMessage(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SendTpMessageMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sendTpMessage>>
+>;
+export type SendTpMessageMutationBody = BodyType<SendMessageRequest>;
+export type SendTpMessageMutationError = ErrorType<NotFound>;
+
+export const useSendTpMessage = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendTpMessage>>,
+    TError,
+    { data: BodyType<SendMessageRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof sendTpMessage>>,
+  TError,
+  { data: BodyType<SendMessageRequest> },
+  TContext
+> => {
+  return useMutation(getSendTpMessageMutationOptions(options));
+};
+
+export const getAdvanceTpPhaseUrl = () => {
+  return `/api/tp/advance-phase`;
+};
+
+export const advanceTpPhase = async (
+  advancePhaseRequest: AdvancePhaseRequest,
+  options?: RequestInit,
+): Promise<AdvancePhaseResponse> => {
+  return customFetch<AdvancePhaseResponse>(getAdvanceTpPhaseUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(advancePhaseRequest),
+  });
+};
+
+export const getAdvanceTpPhaseMutationOptions = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof advanceTpPhase>>,
+    TError,
+    { data: BodyType<AdvancePhaseRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof advanceTpPhase>>,
+  TError,
+  { data: BodyType<AdvancePhaseRequest> },
+  TContext
+> => {
+  const mutationKey = ["advanceTpPhase"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof advanceTpPhase>>,
+    { data: BodyType<AdvancePhaseRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return advanceTpPhase(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AdvanceTpPhaseMutationResult = NonNullable<
+  Awaited<ReturnType<typeof advanceTpPhase>>
+>;
+export type AdvanceTpPhaseMutationBody = BodyType<AdvancePhaseRequest>;
+export type AdvanceTpPhaseMutationError = ErrorType<NotFound>;
+
+export const useAdvanceTpPhase = <
+  TError = ErrorType<NotFound>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof advanceTpPhase>>,
+    TError,
+    { data: BodyType<AdvancePhaseRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof advanceTpPhase>>,
+  TError,
+  { data: BodyType<AdvancePhaseRequest> },
+  TContext
+> => {
+  return useMutation(getAdvanceTpPhaseMutationOptions(options));
+};

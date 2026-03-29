@@ -8,6 +8,8 @@ tags:
   - name: health
   - name: curriculum
   - name: teachers
+  - name: tutor
+  - name: tp
 
 paths:
   /healthz:
@@ -144,6 +146,136 @@ paths:
                 $ref: "#/components/schemas/TeacherDashboard"
         "404":
           description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
+  /tutor/start:
+    post:
+      operationId: startTutorSession
+      tags: [tutor]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartTutorRequest"
+      responses:
+        "200":
+          description: Session started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartTutorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
+  /tutor/message:
+    post:
+      operationId: sendTutorMessage
+      tags: [tutor]
+      description: >
+        Sends a student message and streams the Socratic tutor response as
+        Server-Sent Events. Each event is a JSON line prefixed with "data: ".
+        Event types: token (partial text), tool_use (tool invocation),
+        done (session state), error (failure).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+      responses:
+        "200":
+          description: SSE stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE stream of TutorStreamEvent JSON objects
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
+  /tp/start:
+    post:
+      operationId: startTpSession
+      tags: [tp]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartTpRequest"
+      responses:
+        "200":
+          description: TP session started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartTpResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
+  /tp/message:
+    post:
+      operationId: sendTpMessage
+      tags: [tp]
+      description: >
+        Sends a student message during a TP session and streams the
+        TP supervisor response as Server-Sent Events. Same event format
+        as /tutor/message.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+      responses:
+        "200":
+          description: SSE stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotFound"
+
+  /tp/advance-phase:
+    post:
+      operationId: advanceTpPhase
+      tags: [tp]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdvancePhaseRequest"
+      responses:
+        "200":
+          description: Phase advanced
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdvancePhaseResponse"
+        "400":
+          description: Bad request
           content:
             application/json:
               schema:
@@ -334,3 +466,99 @@ components:
             $ref: "#/components/schemas/QuickPickOption"
       required: [teacherId, fullName, schoolName, subjectAssignments,
                  classAssignments, studentCount, quickPickOptions]
+
+    StartTutorRequest:
+      type: object
+      properties:
+        studentId:
+          type: string
+          format: uuid
+        leconId:
+          type: string
+      required: [studentId, leconId]
+
+    StartTutorResponse:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        sessionOpener:
+          type: string
+          description: First message Claude sends — student never sees a blank input
+        leconTitre:
+          type: string
+        competenceLibelle:
+          type: string
+        currentMastery:
+          type: integer
+          description: Current mastery score 0-100 for this leçon
+      required: [sessionId, sessionOpener, leconTitre, competenceLibelle, currentMastery]
+
+    StartTpRequest:
+      type: object
+      properties:
+        studentId:
+          type: string
+          format: uuid
+        tpFicheId:
+          type: string
+      required: [studentId, tpFicheId]
+
+    StartTpResponse:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        currentPhase:
+          type: string
+          enum: [prediction, observation, analyse]
+        phasePrompt:
+          type: string
+          description: The TP supervisor opening question for the current phase
+        tpTitre:
+          type: string
+        phetSimUrl:
+          type: string
+          nullable: true
+        customSimRequired:
+          type: boolean
+      required: [sessionId, currentPhase, phasePrompt, tpTitre, customSimRequired]
+
+    SendMessageRequest:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        message:
+          type: string
+          minLength: 1
+      required: [sessionId, message]
+
+    AdvancePhaseRequest:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+      required: [sessionId]
+
+    AdvancePhaseResponse:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        nextPhase:
+          type: string
+          enum: [observation, analyse]
+          nullable: true
+        phasePrompt:
+          type: string
+          nullable: true
+        isComplete:
+          type: boolean
+          description: True when analyse phase is complete — all three phases done
+      required: [sessionId, isComplete]

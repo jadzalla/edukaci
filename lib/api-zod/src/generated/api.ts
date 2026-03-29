@@ -131,3 +131,69 @@ export const GetTeacherDashboardResponse = zod.object({
     }),
   ),
 });
+
+export const StartTutorSessionBody = zod.object({
+  studentId: zod.string().uuid(),
+  leconId: zod.string(),
+});
+
+export const StartTutorSessionResponse = zod.object({
+  sessionId: zod.string().uuid(),
+  sessionOpener: zod
+    .string()
+    .describe("First message Claude sends — student never sees a blank input"),
+  leconTitre: zod.string(),
+  competenceLibelle: zod.string(),
+  currentMastery: zod
+    .number()
+    .describe("Current mastery score 0-100 for this leçon"),
+});
+
+/**
+ * Sends a student message and streams the Socratic tutor response as Server-Sent Events. Each event is a JSON line prefixed with "data: ". Event types: token (partial text), tool_use (tool invocation), done (session state), error (failure).
+
+ */
+
+export const SendTutorMessageBody = zod.object({
+  sessionId: zod.string().uuid(),
+  message: zod.string().min(1),
+});
+
+export const StartTpSessionBody = zod.object({
+  studentId: zod.string().uuid(),
+  tpFicheId: zod.string(),
+});
+
+export const StartTpSessionResponse = zod.object({
+  sessionId: zod.string().uuid(),
+  currentPhase: zod.enum(["prediction", "observation", "analyse"]),
+  phasePrompt: zod
+    .string()
+    .describe("The TP supervisor opening question for the current phase"),
+  tpTitre: zod.string(),
+  phetSimUrl: zod.string().nullish(),
+  customSimRequired: zod.boolean(),
+});
+
+/**
+ * Sends a student message during a TP session and streams the TP supervisor response as Server-Sent Events. Same event format as /tutor/message.
+
+ */
+
+export const SendTpMessageBody = zod.object({
+  sessionId: zod.string().uuid(),
+  message: zod.string().min(1),
+});
+
+export const AdvanceTpPhaseBody = zod.object({
+  sessionId: zod.string().uuid(),
+});
+
+export const AdvanceTpPhaseResponse = zod.object({
+  sessionId: zod.string().uuid(),
+  nextPhase: zod.enum(["observation", "analyse"]).nullish(),
+  phasePrompt: zod.string().nullish(),
+  isComplete: zod
+    .boolean()
+    .describe("True when analyse phase is complete — all three phases done"),
+});

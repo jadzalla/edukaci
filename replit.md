@@ -157,10 +157,37 @@ Generated Zod schemas. Barrel at `src/index.ts` re-exports everything from `./ge
 - `seed.ts` — imports `{ db, pool }` from `@workspace/db` (never import drizzle-orm directly)
 - Run: `pnpm --filter @workspace/scripts run seed`
 
-## Stage 2 — Next Steps
+## Stage 2 — Completed ✅
 
-- Claude AI integration (Anthropic SDK) — Socratic tutor system prompt, TP supervisor modes
-- Session management — start/end sessions, conversation history persistence
-- Mastery score calculation — post-session score update, threshold detection
-- Student-facing API routes — `/api/sessions/*`, `/api/students/:id/progress`
+### Claude Tutor Engine
+
+**New lib files in `artifacts/api-server/src/lib/`:**
+- `systemPrompt.ts` — context builders (`buildTutorContext`, `buildTpContext`) + prompt assemblers (`assembleTutorSystemPrompt`, `assembleTpSystemPrompt`). Prompts are strictly separated between tutor and TP modes.
+- `claudeTools.ts` — `edukaci_tools` (3 tools: `update_mastery_score`, `get_hint`, `flag_for_teacher`) + `handleToolCall`. The `flag_for_teacher` handler persists to DB (`flaggedForTeacher`, `flagReason` columns on sessions).
+- `socraticValidator.ts` — `detectDirectAnswer` (French-language regex + question-mark short-circuit), `regenerateWithEscalation` (one retry max), `logViolation`. Applied tutor-only.
+
+**New routes:**
+- `routes/tutor.ts` — `POST /api/tutor/start`, `POST /api/tutor/message` (SSE stream)
+- `routes/tp.ts` — `POST /api/tp/start`, `POST /api/tp/message` (SSE stream), `POST /api/tp/advance-phase`
+
+**Architecture decisions (pre-approved, do not change):**
+- Buffer-then-stream: complete Claude response buffered before SSE emission so Socratic validator inspects full text
+- TP supervisor has NO Socratic violation detection (different constraint: "never reveal results")
+- Model: `claude-sonnet-4-6` throughout both modes
+- SSE event types: `token`, `tool_use`, `done`, `error`, `meta` (for socraticViolation flag)
+- Chunk size: 8 characters
+
+**DB schema additions:**
+- `sessions.flaggedForTeacher` (boolean, default false)
+- `sessions.flagReason` (text, nullable)
+
+**New OpenAPI paths (5):** `/tutor/start`, `/tutor/message`, `/tp/start`, `/tp/message`, `/tp/advance-phase`
+
+**Dependency added:** `@anthropic-ai/sdk ^0.39.0`
+
+## Stage 3 — Next Steps
+
 - WhatsApp parent notification via Orange CI SMS gateway
+- SVT TP custom HTML5 simulation (customSimRequired=true)
+- Student-facing progress API — `/api/students/:id/progress`
+- Teacher dashboard — flagged session surfacing

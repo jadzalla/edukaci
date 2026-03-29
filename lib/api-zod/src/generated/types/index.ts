@@ -5,6 +5,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./advancePhaseRequest";
+export * from "./advancePhaseResponse";
+export * from "./advancePhaseResponseNextPhase";
 export * from "./competenceDetail";
 export * from "./competenceSummary";
 export * from "./habileteContenu";
@@ -17,6 +20,12 @@ export * from "./listTpFichesParams";
 export * from "./listTpFichesSubject";
 export * from "./notFound";
 export * from "./quickPickOption";
+export * from "./sendMessageRequest";
+export * from "./startTpRequest";
+export * from "./startTpResponse";
+export * from "./startTpResponseCurrentPhase";
+export * from "./startTutorRequest";
+export * from "./startTutorResponse";
 export * from "./teacherDashboard";
 export * from "./tpFiche";
 export * from "./tpFichePhases";
