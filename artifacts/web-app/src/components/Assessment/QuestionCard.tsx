@@ -3,6 +3,7 @@ interface Question {
   type: "open" | "mcq";
   question: string;
   choices?: string[];
+  correctAnswer: string;
   maxScore: number;
 }
 
@@ -11,70 +12,195 @@ interface Props {
   index: number;
   value: string;
   onChange: (questionId: string, value: string) => void;
-  showResult?: boolean;
+  submitted: boolean;
   isCorrect?: boolean | null;
   explanation?: string;
 }
 
 export function QuestionCard({
-  question, index, value, onChange, showResult, isCorrect, explanation
+  question, index, value, onChange, submitted, isCorrect: _isCorrect, explanation,
 }: Props) {
+  const isOpen = question.type === "open";
+
   return (
-    <div className={`rounded-xl border p-4 mb-3 ${
-      showResult
-        ? isCorrect === true ? "border-green-300 bg-green-50"
-        : isCorrect === false ? "border-red-300 bg-red-50"
-        : "border-amber-200 bg-amber-50"
-        : "border-gray-200 bg-white"
-    }`}>
-      <div className="flex justify-between items-start mb-2 gap-2">
-        <p className="text-sm font-medium text-gray-800 flex-1">
-          <span className="text-gray-400 mr-1">{index}.</span>
+    <div
+      style={{
+        background: "rgba(255,255,255,0.05)",
+        border: "1px solid rgba(255,255,255,0.1)",
+        borderRadius: 16,
+        padding: "18px 16px",
+        marginBottom: 12,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          gap: 12,
+          marginBottom: 14,
+        }}
+      >
+        <p style={{ fontSize: 14, color: "#f5f0e8", lineHeight: 1.6, flex: 1 }}>
+          <span style={{ color: "rgba(245,240,232,0.35)", marginRight: 6 }}>{index}.</span>
           {question.question}
         </p>
-        <span className="text-xs text-gray-400 shrink-0">{question.maxScore} pt{question.maxScore > 1 ? "s" : ""}</span>
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 600,
+            color: "rgba(245,240,232,0.4)",
+            flexShrink: 0,
+            background: "rgba(255,255,255,0.06)",
+            padding: "3px 8px",
+            borderRadius: 20,
+          }}
+        >
+          {question.maxScore} pt{question.maxScore > 1 ? "s" : ""}
+        </span>
       </div>
 
-      {question.type === "mcq" && question.choices ? (
-        <div className="space-y-1.5">
+      {question.type === "mcq" && question.choices && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {question.choices.map((choice) => {
             const letter = choice.charAt(0);
-            const selected = value === letter;
+            const isSelected = value === letter;
+            const isCorrectChoice =
+              submitted &&
+              letter === question.correctAnswer.charAt(0).toUpperCase();
+            const isWrongSelection = submitted && isSelected && !isCorrectChoice;
+
+            let bg = "rgba(255,255,255,0.05)";
+            let border = "rgba(255,255,255,0.1)";
+            let textColor = "#f5f0e8";
+            let badge: string | null = null;
+
+            if (submitted) {
+              if (isCorrectChoice) {
+                bg = "rgba(29,158,117,0.2)";
+                border = "rgba(29,158,117,0.5)";
+                textColor = "#4ade80";
+                badge = "✓ Bonne réponse";
+              } else if (isWrongSelection) {
+                bg = "rgba(239,68,68,0.15)";
+                border = "rgba(239,68,68,0.4)";
+                textColor = "#fca5a5";
+                badge = "✗ Ta réponse";
+              }
+            } else if (isSelected) {
+              bg = "rgba(29,158,117,0.15)";
+              border = "rgba(29,158,117,0.4)";
+              textColor = "#f5f0e8";
+            }
+
             return (
               <button
                 key={letter}
-                disabled={showResult}
+                disabled={submitted}
                 onClick={() => onChange(question.id, letter)}
-                className={`w-full text-left text-sm px-3 py-2 rounded-lg border ${
-                  selected
-                    ? showResult
-                      ? isCorrect ? "bg-green-200 border-green-400 text-green-900"
-                                  : "bg-red-200 border-red-400 text-red-900"
-                      : "bg-green-100 border-green-500 text-green-800"
-                    : "border-gray-200 text-gray-700"
-                } disabled:cursor-default`}
+                style={{
+                  background: bg,
+                  border: `1px solid ${border}`,
+                  borderRadius: 10,
+                  padding: "11px 14px",
+                  cursor: submitted ? "default" : "pointer",
+                  textAlign: "left",
+                  fontSize: 14,
+                  color: textColor,
+                  lineHeight: 1.4,
+                  transition: "background 0.15s, border-color 0.15s",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                }}
               >
-                {choice}
+                <span>{choice}</span>
+                {badge && (
+                  <span style={{ fontSize: 11, fontWeight: 600, flexShrink: 0, opacity: 0.9 }}>
+                    {badge}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
-      ) : (
+      )}
+
+      {isOpen && (
         <textarea
           value={value}
           onChange={(e) => onChange(question.id, e.target.value)}
-          disabled={showResult}
-          rows={3}
-          placeholder="Ta réponse…"
+          disabled={submitted}
+          rows={4}
+          placeholder="Écris ta réponse ici…"
           lang="fr"
           spellCheck
-          className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 resize-none focus:outline-none focus:border-green-500 disabled:opacity-60"
+          style={{
+            width: "100%",
+            resize: "none",
+            background: "rgba(255,255,255,0.07)",
+            border: "1px solid rgba(255,255,255,0.12)",
+            borderRadius: 12,
+            padding: "12px 14px",
+            fontSize: 14,
+            color: submitted ? "rgba(245,240,232,0.6)" : "#f5f0e8",
+            outline: "none",
+            fontFamily: "inherit",
+            lineHeight: 1.6,
+            boxSizing: "border-box",
+          }}
         />
       )}
 
-      {showResult && explanation && (
-        <div className="mt-2 text-xs text-gray-600 bg-white/70 rounded-lg px-3 py-2 border border-gray-100">
-          <span className="font-medium">Explication : </span>{explanation}
+      {submitted && (
+        <div style={{ marginTop: 12 }}>
+          {isOpen && (
+            <div
+              style={{
+                background: "rgba(245,158,11,0.1)",
+                border: "1px solid rgba(245,158,11,0.25)",
+                borderRadius: 10,
+                padding: "10px 14px",
+                marginBottom: explanation ? 10 : 0,
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <span style={{ fontSize: 14 }}>⏳</span>
+              <p style={{ fontSize: 12, color: "#fbbf24", lineHeight: 1.4 }}>
+                Réponse reçue — ton professeur la corrigera prochainement.
+              </p>
+            </div>
+          )}
+
+          {explanation && (
+            <div
+              style={{
+                background: "rgba(255,255,255,0.04)",
+                border: "1px solid rgba(255,255,255,0.08)",
+                borderRadius: 10,
+                padding: "10px 14px",
+              }}
+            >
+              <p
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: "rgba(245,240,232,0.4)",
+                  marginBottom: 4,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.5px",
+                }}
+              >
+                {isOpen ? "Éléments de réponse attendus" : "Explication"}
+              </p>
+              <p style={{ fontSize: 13, color: "rgba(245,240,232,0.7)", lineHeight: 1.5 }}>
+                {explanation}
+              </p>
+            </div>
+          )}
         </div>
       )}
     </div>
