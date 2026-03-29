@@ -66,6 +66,13 @@ export default defineConfig({
       strict: true,
       deny: ["**/.*"],
     },
+    proxy: {
+      [`${basePath.replace(/\/$/, "")}/api`]: {
+        target: "http://localhost:8080",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(basePath.replace(/\/$/, ""), ""),
+      },
+    },
   },
   preview: {
     port,
