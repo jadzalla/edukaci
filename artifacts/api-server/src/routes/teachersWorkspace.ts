@@ -415,9 +415,10 @@ router.get("/:id/pending-grades", async (req, res) => {
 // ─── POST /api/teachers/:id/grade-response ────────────────────────────────────
 router.post("/:id/grade-response", async (req, res) => {
   const { id } = req.params;
-  const { responseId, scoreAwarded } = req.body as {
+  const { responseId, scoreAwarded, writingScore } = req.body as {
     responseId: string;
     scoreAwarded: number;
+    writingScore?: number; // 0 | 1 | 2 — optional writing quality dimension
   };
 
   if (!responseId || typeof scoreAwarded !== "number") {
@@ -439,13 +440,18 @@ router.post("/:id/grade-response", async (req, res) => {
   }
 
   const clamped = Math.max(0, Math.min(scoreAwarded, response.maxScore));
+  const clampedWriting = typeof writingScore === "number" ? Math.max(0, Math.min(2, writingScore)) : null;
 
   await db
     .update(assessmentResponses)
-    .set({ scoreAwarded: clamped, gradedAt: new Date() })
+    .set({
+      scoreAwarded: clamped,
+      gradedAt: new Date(),
+      ...(clampedWriting !== null ? { writingScore: clampedWriting } : {}),
+    })
     .where(eq(assessmentResponses.id, responseId));
 
-  res.json({ responseId, scoreAwarded: clamped, maxScore: response.maxScore });
+  res.json({ responseId, scoreAwarded: clamped, maxScore: response.maxScore, writingScore: clampedWriting });
 });
 
 // ─── GET /api/teachers/:id/students ──────────────────────────────────────────

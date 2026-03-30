@@ -1,0 +1,55 @@
+Here is how to address all three without breaking the Socratic constraint:
+Layer 1 — Tutor mode: gentle form scaffolding in the system prompt.
+Add a writing quality instruction to assembleTutorSystemPrompt. Not a harsh correction — a gentle Socratic redirection when the student's response is a fragment:
+QUALITÉ D'EXPRESSION ÉCRITE :
+Si la réponse de l'élève est un fragment, une abréviation ou une phrase incomplète
+(ex: "c le chlore", "pcq les ions", "oui c ca"), réponds d'abord à la substance,
+puis termine par : "Peux-tu reformuler ta réponse en une phrase complète ?"
+Ne corrige jamais le fond et la forme en même temps — choisis le plus urgent.
+Si le fond est erroné, corrige le fond. Si le fond est correct mais la forme est
+fragmentaire, encourage la reformulation.
+This is additive — one paragraph to the existing system prompt. Zero code change.
+Layer 2 — Assessment mode: structured response template.
+For open questions in the assessment engine, the QuestionCard component currently shows a blank textarea. Replace it with a structured template that scaffolds the response format expected at BEPC level.
+The template varies by question type:
+BEPC question verbExpected structureExpliquerIntroduction → Développement (2–3 étapes numérotées) → ConclusionComparerPoint commun → Différences → BilanCalculerDonnées → Formule → Application numérique → Résultat avec unitéSchématiser / DécrireObservation → Identification → Interprétation
+The question generator already receives competenceId and the question text. Claude knows the question verb. Add a responseStructure field to the generated question JSON:
+typescriptresponseStructure?: {
+  type: "explain" | "compare" | "calculate" | "describe" | "free";
+  prompts: string[]; // e.g. ["Introduction :", "Étape 1 :", "Étape 2 :", "Conclusion :"]
+}
+In the system prompt for question generation, instruct Claude to populate this field based on the question verb. Then in QuestionCard, when responseStructure is present, render sectioned textareas instead of one blank box:
+tsx{question.responseStructure && question.responseStructure.type !== "free" ? (
+  <div className="space-y-2">
+    {question.responseStructure.prompts.map((prompt, i) => (
+      <div key={i}>
+        <label style={{ fontSize: 11, color: meta.color, fontWeight: 600 }}>
+          {prompt}
+        </label>
+        <textarea
+          value={sectionValues[i] ?? ""}
+          onChange={(e) => updateSection(i, e.target.value)}
+          rows={2}
+          placeholder="Ta réponse…"
+          style={textareaStyle}
+        />
+      </div>
+    ))}
+  </div>
+) : (
+  // existing single textarea
+)}
+The full answer submitted to the backend is the sections joined with \n\n. The teacher sees the structure preserved in the grading view.
+Layer 3 — Grading view: writing quality score.
+In GradingView, the teacher currently assigns a content score (0 to maxScore). Add a second optional dimension: writing quality (0–2):
+
+0 — Réponse fragmentaire ou non structurée
+1 — Réponse complète mais mal structurée
+2 — Réponse bien rédigée en français correct et structuré
+
+This is stored as a separate field writingScore on assessmentResponses (new nullable column). It feeds a writing quality metric in the pilot report — separate from the content score. Over time this gives you data on whether Edukaci improves both comprehension and expression, which is a stronger donor narrative than comprehension alone.
+
+What I'd build in what order:
+Layer 1 is a one-line system prompt change — do it today, no sprint needed.
+Layer 2 requires changes to the question generator prompt, the question JSON schema, and QuestionCard. Medium complexity, high pilot value — include in the next sprint.
+Layer 3 requires a schema migration (writing_score on assessment_responses), a UI change to GradingView, and a new column in the pilot report CSV. Low complexity, high donor narrative value — include in the same sprint as Layer 2.

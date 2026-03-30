@@ -169,8 +169,22 @@ CHAQUE ÉLÉMENT DU TABLEAU :
   "competenceId": "${competenceId}",
   "leconId": "CI-...-L0X ou null",
   "maxScore": entier (2-10),
-  "bepcFormat": ${isBEPC}
+  "bepcFormat": ${isBEPC},
+  "responseStructure": { "type": "explain"|"compare"|"calculate"|"describe"|"free", "prompts": ["..."] }
 }
+
+RESPONSESTRUCTURE — OBLIGATOIRE pour les questions "open" uniquement (null pour MCQ) :
+Analyse le verbe principal de la question et choisis le type et les prompts correspondants :
+- Verbe "expliquer", "décrire le mécanisme", "décrire le processus", "comment" :
+  → type "explain", prompts: ["Introduction :", "Étape 1 :", "Étape 2 :", "Étape 3 :", "Conclusion :"]
+- Verbe "comparer", "différencier", "distinguer" :
+  → type "compare", prompts: ["Point commun :", "Différences :", "Bilan :"]
+- Verbe "calculer", "déterminer", "trouver la valeur" :
+  → type "calculate", prompts: ["Données :", "Formule :", "Application numérique :", "Résultat avec unité :"]
+- Verbe "décrire", "observer", "identifier", "citer" :
+  → type "describe", prompts: ["Observation :", "Identification :", "Interprétation :"]
+- Autres verbes ou questions courtes (< 4 points) :
+  → type "free", prompts: []
 
 CRITIQUE — COHÉRENCE MCQ : Avant d'écrire correctAnswer, effectue le calcul complet dans ta tête.
 La lettre dans correctAnswer DOIT correspondre exactement au choix dont la valeur est le résultat du calcul.

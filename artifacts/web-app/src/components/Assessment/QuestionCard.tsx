@@ -1,3 +1,8 @@
+interface ResponseStructure {
+  type: "explain" | "compare" | "calculate" | "describe" | "free";
+  prompts: string[];
+}
+
 interface Question {
   id: string;
   type: "open" | "mcq";
@@ -5,6 +10,7 @@ interface Question {
   choices?: string[];
   correctAnswer: string;
   maxScore: number;
+  responseStructure?: ResponseStructure;
 }
 
 interface Props {
@@ -17,10 +23,37 @@ interface Props {
   explanation?: string;
 }
 
+const STRUCTURE_COLORS: Record<string, string> = {
+  explain: "#1d9e75",
+  compare: "#8b5cf6",
+  calculate: "#f59e0b",
+  describe: "#38bdf8",
+  free: "#1d9e75",
+};
+
 export function QuestionCard({
   question, index, value, onChange, submitted, isCorrect: _isCorrect, explanation,
 }: Props) {
   const isOpen = question.type === "open";
+  const rs = isOpen && question.responseStructure && question.responseStructure.type !== "free" && question.responseStructure.prompts.length > 0
+    ? question.responseStructure
+    : null;
+
+  const sectionValues = rs
+    ? rs.prompts.map((_, i) => {
+        const parts = (value || "").split("\n\n");
+        return parts[i] ?? "";
+      })
+    : [];
+
+  const updateSection = (i: number, newVal: string) => {
+    if (!rs) return;
+    const current = (value || "").split("\n\n");
+    const updated = rs.prompts.map((_, idx) => (idx === i ? newVal : (current[idx] ?? "")));
+    onChange(question.id, updated.join("\n\n"));
+  };
+
+  const accentColor = rs ? STRUCTURE_COLORS[rs.type] : "#1d9e75";
 
   return (
     <div
@@ -127,7 +160,74 @@ export function QuestionCard({
         </div>
       )}
 
-      {isOpen && (
+      {isOpen && rs && (
+        <div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              marginBottom: 10,
+              padding: "6px 10px",
+              background: `${accentColor}14`,
+              border: `1px solid ${accentColor}30`,
+              borderRadius: 8,
+            }}
+          >
+            <span style={{ fontSize: 11, color: accentColor, fontWeight: 600 }}>
+              Structure de réponse BEPC
+            </span>
+            <span style={{ fontSize: 10, color: "rgba(245,240,232,0.35)" }}>
+              — remplis chaque section
+            </span>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {rs.prompts.map((prompt, i) => (
+              <div key={i}>
+                <label
+                  style={{
+                    fontSize: 11,
+                    color: accentColor,
+                    fontWeight: 700,
+                    display: "block",
+                    marginBottom: 4,
+                    letterSpacing: "0.3px",
+                  }}
+                >
+                  {prompt}
+                </label>
+                <textarea
+                  value={sectionValues[i] ?? ""}
+                  onChange={(e) => updateSection(i, e.target.value)}
+                  disabled={submitted}
+                  rows={2}
+                  placeholder={`Ta réponse pour « ${prompt.replace(":", "")} »…`}
+                  lang="fr"
+                  spellCheck
+                  style={{
+                    width: "100%",
+                    resize: "none",
+                    background: submitted
+                      ? "rgba(255,255,255,0.03)"
+                      : "rgba(255,255,255,0.07)",
+                    border: `1px solid ${submitted ? "rgba(255,255,255,0.07)" : `${accentColor}30`}`,
+                    borderRadius: 10,
+                    padding: "10px 12px",
+                    fontSize: 13,
+                    color: submitted ? "rgba(245,240,232,0.5)" : "#f5f0e8",
+                    outline: "none",
+                    fontFamily: "inherit",
+                    lineHeight: 1.6,
+                    boxSizing: "border-box",
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {isOpen && !rs && (
         <textarea
           value={value}
           onChange={(e) => onChange(question.id, e.target.value)}

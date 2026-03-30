@@ -9,6 +9,10 @@ interface Question {
   correctAnswer: string;
   explanation: string;
   maxScore: number;
+  responseStructure?: {
+    type: "explain" | "compare" | "calculate" | "describe" | "free";
+    prompts: string[];
+  };
 }
 
 interface QuestionResult {

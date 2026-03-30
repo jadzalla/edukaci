@@ -31,6 +31,10 @@ export const assessmentQuestions = pgTable("assessment_questions", {
     leconId: string | null;
     maxScore: number;
     bepcFormat: boolean;
+    responseStructure?: {
+      type: "explain" | "compare" | "calculate" | "describe" | "free";
+      prompts: string[];
+    };
   }>(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
@@ -48,6 +52,7 @@ export const assessmentResponses = pgTable("assessment_responses", {
     .notNull(),
   responseText: text("response_text").notNull(),
   scoreAwarded: integer("score_awarded"),
+  writingScore: integer("writing_score"), // 0 = fragment/non-structuré, 1 = complet mais mal structuré, 2 = bien rédigé
   maxScore: integer("max_score").notNull(),
   gradedAt: timestamp("graded_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),

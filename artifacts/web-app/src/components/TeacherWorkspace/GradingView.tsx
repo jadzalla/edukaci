@@ -38,10 +38,17 @@ function timeAgo(iso: string | null): string {
   return "à l'instant";
 }
 
+const WRITING_LABELS = [
+  { score: 0, label: "Fragment / non structuré", color: "#ef4444" },
+  { score: 1, label: "Complet mais mal structuré", color: "#f59e0b" },
+  { score: 2, label: "Bien rédigé et structuré", color: "#1d9e75" },
+];
+
 export function GradingView({ teacherId, apiBase = "/api", onPendingCountChange }: Props) {
   const [responses, setResponses] = useState<PendingResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [scores, setScores] = useState<Record<string, number | "">>({});
+  const [writingScores, setWritingScores] = useState<Record<string, number | null>>({});
   const [grading, setGrading] = useState<Record<string, boolean>>({});
   const [graded, setGraded] = useState<Record<string, boolean>>({});
   const [showAnswer, setShowAnswer] = useState<Record<string, boolean>>({});
@@ -62,10 +69,15 @@ export function GradingView({ teacherId, apiBase = "/api", onPendingCountChange 
     if (score === "" || score === undefined) return;
     setGrading((g) => ({ ...g, [r.responseId]: true }));
     try {
+      const ws = writingScores[r.responseId];
       await fetch(`${apiBase}/teachers/${teacherId}/grade-response`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ responseId: r.responseId, scoreAwarded: Number(score) }),
+        body: JSON.stringify({
+          responseId: r.responseId,
+          scoreAwarded: Number(score),
+          ...(ws !== null && ws !== undefined ? { writingScore: ws } : {}),
+        }),
       });
       setGraded((g) => ({ ...g, [r.responseId]: true }));
       const newCount = responses.filter(
@@ -226,11 +238,47 @@ export function GradingView({ teacherId, apiBase = "/api", onPendingCountChange 
               )}
             </div>
 
+            {/* Writing quality */}
+            <div style={{ padding: "10px 16px 0", borderTop: "1px solid rgba(26,26,26,0.07)" }}>
+              <p style={{ fontSize: 10, fontWeight: 700, color: "rgba(26,26,26,0.35)", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: 8 }}>
+                Qualité d'expression <span style={{ fontSize: 9, fontWeight: 400, letterSpacing: 0 }}>(optionnel)</span>
+              </p>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {WRITING_LABELS.map(({ score: ws, label, color }) => {
+                  const selected = writingScores[r.responseId] === ws;
+                  return (
+                    <button
+                      key={ws}
+                      onClick={() =>
+                        setWritingScores((s) => ({
+                          ...s,
+                          [r.responseId]: selected ? null : ws,
+                        }))
+                      }
+                      style={{
+                        padding: "5px 10px",
+                        borderRadius: 8,
+                        border: selected ? "none" : `1px solid ${color}40`,
+                        background: selected ? color : `${color}10`,
+                        color: selected ? "#fff" : color,
+                        fontSize: 11,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                        transition: "background 0.12s, color 0.12s",
+                      }}
+                    >
+                      {ws} — {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Score input */}
             <div
               style={{
                 padding: "10px 16px 16px",
-                borderTop: "1px solid rgba(26,26,26,0.07)",
                 display: "flex",
                 alignItems: "center",
                 gap: 10,
