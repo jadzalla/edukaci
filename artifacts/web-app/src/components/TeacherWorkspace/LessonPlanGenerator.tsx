@@ -28,6 +28,39 @@ const SUBJECT_LABELS: Record<string, string> = {
   SVT: "SVT",
 };
 
+const SUBJECT_COLORS: Record<string, string> = {
+  MATHS: "#f59e0b",
+  PC: "#38bdf8",
+  SVT: "#4ade80",
+};
+
+const BTN: React.CSSProperties = {
+  width: "100%",
+  textAlign: "left",
+  padding: "14px 16px",
+  borderRadius: 14,
+  border: "1px solid rgba(26,26,26,0.1)",
+  background: "#fff",
+  fontSize: 14,
+  color: "#1a1a1a",
+  cursor: "pointer",
+  fontFamily: "inherit",
+  lineHeight: 1.4,
+  minHeight: 52,
+  display: "block",
+  transition: "border-color 0.15s, background 0.15s",
+};
+
+const BACK_BTN: React.CSSProperties = {
+  background: "none",
+  border: "none",
+  padding: "8px 0",
+  fontSize: 13,
+  color: "rgba(26,26,26,0.4)",
+  cursor: "pointer",
+  fontFamily: "inherit",
+};
+
 export function LessonPlanGenerator({ teacher, quickPickOptions, apiBase = "/api" }: Props) {
   const [step, setStep] = useState<"subject" | "competence" | "lecon" | "generating" | "done">("subject");
   const [subject, setSubject] = useState<string | null>(null);
@@ -38,11 +71,7 @@ export function LessonPlanGenerator({ teacher, quickPickOptions, apiBase = "/api
   const planRef = useRef<HTMLDivElement>(null);
 
   const className = teacher.classAssignments[0] ?? "3ème";
-
-  const subjects = teacher.subjectAssignments.length > 0
-    ? teacher.subjectAssignments
-    : ["MATHS", "PC", "SVT"];
-
+  const subjects = teacher.subjectAssignments.length > 0 ? teacher.subjectAssignments : ["MATHS", "PC", "SVT"];
   const competencesForSubject = subject
     ? [...new Map(
         quickPickOptions
@@ -50,16 +79,12 @@ export function LessonPlanGenerator({ teacher, quickPickOptions, apiBase = "/api
           .map((o) => [o.competenceId, { id: o.competenceId, libelle: o.competenceLibelle }])
       ).values()]
     : [];
-
-  const leconsForCompetence = competenceId
-    ? quickPickOptions.filter((o) => o.competenceId === competenceId)
-    : [];
+  const leconsForCompetence = competenceId ? quickPickOptions.filter((o) => o.competenceId === competenceId) : [];
 
   const generate = async (lid: string) => {
     setLeconId(lid);
     setStep("generating");
     setPlanText("");
-
     try {
       const res = await fetch(`${apiBase}/teachers/${teacher.id}/lesson-plan`, {
         method: "POST",
@@ -77,13 +102,9 @@ export function LessonPlanGenerator({ teacher, quickPickOptions, apiBase = "/api
           if (!line.startsWith("data: ")) continue;
           try {
             const ev = JSON.parse(line.slice(6));
-            if (ev.type === "token") {
-              buf += ev.delta;
-              setPlanText(buf);
-            } else if (ev.type === "done") {
-              setStep("done");
-            }
-          } catch { /* skip malformed SSE line */ }
+            if (ev.type === "token") { buf += ev.delta; setPlanText(buf); }
+            else if (ev.type === "done") { setStep("done"); }
+          } catch { /* skip */ }
         }
       }
     } catch {
@@ -109,32 +130,48 @@ export function LessonPlanGenerator({ teacher, quickPickOptions, apiBase = "/api
   };
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Progress breadcrumb */}
-      <div className="flex items-center gap-1.5 px-4 py-3 text-xs text-gray-500 border-b border-gray-100 shrink-0 flex-wrap">
-        <span className={subject ? "text-green-700 font-medium" : "text-gray-400"}>
-          {subject ? SUBJECT_LABELS[subject] : "Matière"}
-        </span>
-        <span className="text-gray-300">›</span>
-        <span className={competenceId ? "text-green-700 font-medium" : "text-gray-400"}>
-          {competenceId ? "Compétence ✓" : "Compétence"}
-        </span>
-        <span className="text-gray-300">›</span>
-        <span className={leconId ? "text-green-700 font-medium" : "text-gray-400"}>
-          {leconId ? "Leçon ✓" : "Leçon"}
-        </span>
+    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      {/* Breadcrumb */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          padding: "10px 20px",
+          borderBottom: "1px solid rgba(26,26,26,0.07)",
+          background: "#fff",
+          flexShrink: 0,
+          flexWrap: "wrap",
+        }}
+      >
+        {[
+          { label: subject ? SUBJECT_LABELS[subject] ?? subject : "Matière", done: !!subject },
+          { label: competenceId ? "Compétence ✓" : "Compétence", done: !!competenceId },
+          { label: leconId ? "Leçon ✓" : "Leçon", done: !!leconId },
+        ].map((crumb, i) => (
+          <span key={i} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            {i > 0 && <span style={{ color: "rgba(26,26,26,0.2)", fontSize: 11 }}>›</span>}
+            <span style={{ fontSize: 12, color: crumb.done ? "#1d9e75" : "rgba(26,26,26,0.35)", fontWeight: crumb.done ? 600 : 400 }}>
+              {crumb.label}
+            </span>
+          </span>
+        ))}
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div style={{ flex: 1, overflowY: "auto" }}>
         {/* Step 1: Subject */}
         {step === "subject" && (
-          <div className="p-4 space-y-3">
-            <p className="text-sm font-medium text-gray-700">Quelle matière ?</p>
+          <div style={{ padding: "20px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+            <p style={{ fontSize: 15, fontWeight: 700, color: "#1a1a1a", marginBottom: 4 }}>Quelle matière ?</p>
             {subjects.map((s) => (
               <button
                 key={s}
                 onClick={() => { setSubject(s); setStep("competence"); }}
-                className="w-full text-left px-4 py-3 rounded-xl border border-gray-200 text-sm font-medium text-gray-800 active:bg-green-50 active:border-green-300"
+                style={{
+                  ...BTN,
+                  borderLeft: `4px solid ${SUBJECT_COLORS[s] ?? "#1d9e75"}`,
+                  fontWeight: 600,
+                }}
               >
                 {SUBJECT_LABELS[s] ?? s}
               </button>
@@ -144,52 +181,44 @@ export function LessonPlanGenerator({ teacher, quickPickOptions, apiBase = "/api
 
         {/* Step 2: Competence */}
         {step === "competence" && (
-          <div className="p-4 space-y-3">
-            <p className="text-sm font-medium text-gray-700">Quelle compétence ?</p>
+          <div style={{ padding: "20px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+            <p style={{ fontSize: 15, fontWeight: 700, color: "#1a1a1a", marginBottom: 4 }}>Quelle compétence ?</p>
             {competencesForSubject.map((c) => (
               <button
                 key={c.id}
                 onClick={() => { setCompetenceId(c.id); setStep("lecon"); }}
-                className="w-full text-left px-4 py-3 rounded-xl border border-gray-200 text-sm text-gray-800 active:bg-green-50 active:border-green-300"
+                style={BTN}
               >
-                <span className="block text-xs text-gray-400 mb-0.5">{c.id}</span>
+                <span style={{ display: "block", fontSize: 11, color: "#1d9e75", fontWeight: 600, marginBottom: 3 }}>{c.id}</span>
                 {c.libelle}
               </button>
             ))}
-            <button onClick={() => setStep("subject")} className="text-xs text-gray-400 pt-1">
-              ← Retour
-            </button>
+            <button onClick={() => setStep("subject")} style={BACK_BTN}>← Retour</button>
           </div>
         )}
 
         {/* Step 3: Leçon */}
         {step === "lecon" && (
-          <div className="p-4 space-y-3">
-            <p className="text-sm font-medium text-gray-700">Quelle leçon ?</p>
+          <div style={{ padding: "20px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+            <p style={{ fontSize: 15, fontWeight: 700, color: "#1a1a1a", marginBottom: 4 }}>Quelle leçon ?</p>
             {leconsForCompetence.map((l) => (
-              <button
-                key={l.leconId}
-                onClick={() => generate(l.leconId)}
-                className="w-full text-left px-4 py-3 rounded-xl border border-gray-200 text-sm text-gray-800 active:bg-green-50 active:border-green-300"
-              >
+              <button key={l.leconId} onClick={() => generate(l.leconId)} style={BTN}>
                 {l.leconTitre}
               </button>
             ))}
-            <button onClick={() => setStep("competence")} className="text-xs text-gray-400 pt-1">
-              ← Retour
-            </button>
+            <button onClick={() => setStep("competence")} style={BACK_BTN}>← Retour</button>
           </div>
         )}
 
         {/* Generating / Done */}
         {(step === "generating" || step === "done") && (
-          <div className="p-4">
+          <div style={{ padding: "20px 16px" }}>
             {step === "generating" && !planText && (
-              <p className="text-sm text-gray-400 animate-pulse">Génération en cours…</p>
+              <p style={{ fontSize: 14, color: "rgba(26,26,26,0.35)" }}>Génération en cours…</p>
             )}
             <div
               ref={planRef}
-              className="text-sm text-gray-800 whitespace-pre-wrap leading-relaxed"
+              style={{ fontSize: 14, color: "#1a1a1a", whiteSpace: "pre-wrap", lineHeight: 1.7 }}
             >
               {planText}
             </div>
@@ -197,20 +226,49 @@ export function LessonPlanGenerator({ teacher, quickPickOptions, apiBase = "/api
         )}
       </div>
 
-      {/* Action buttons */}
+      {/* Action footer */}
       {step === "done" && planText && (
-        <div className="shrink-0 px-4 pb-4 pt-2 border-t border-gray-100 flex gap-2">
+        <div
+          style={{
+            flexShrink: 0,
+            padding: "12px 16px 28px",
+            borderTop: "1px solid rgba(26,26,26,0.08)",
+            background: "#fff",
+            display: "flex",
+            gap: 10,
+          }}
+        >
           <button
             onClick={copyPlan}
-            className="flex-1 py-2.5 rounded-xl bg-green-700 text-white text-sm font-medium active:bg-green-800"
+            style={{
+              flex: 1,
+              padding: "15px",
+              borderRadius: 14,
+              border: "none",
+              background: "#1d9e75",
+              color: "#fff",
+              fontSize: 14,
+              fontWeight: 700,
+              cursor: "pointer",
+              fontFamily: "inherit",
+            }}
           >
             {copying ? "Copié ✓" : "Copier la fiche"}
           </button>
           <button
             onClick={reset}
-            className="py-2.5 px-4 rounded-xl border border-gray-200 text-sm text-gray-600 active:bg-gray-50"
+            style={{
+              padding: "15px 16px",
+              borderRadius: 14,
+              border: "1px solid rgba(26,26,26,0.1)",
+              background: "#fff",
+              color: "#1a1a1a",
+              fontSize: 14,
+              cursor: "pointer",
+              fontFamily: "inherit",
+            }}
           >
-            Nouvelle fiche
+            Nouvelle
           </button>
         </div>
       )}
