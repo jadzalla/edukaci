@@ -264,9 +264,14 @@ export function SubjectView({
 
               {isExpanded && (
                 <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", padding: "10px 18px 14px" }}>
-                  {compLecons.length === 0 && (
+                  {leconsByComp[comp.id] === undefined && (
                     <p style={{ fontSize: 13, color: "rgba(245,240,232,0.3)", padding: "8px 0" }}>
                       Chargement…
+                    </p>
+                  )}
+                  {leconsByComp[comp.id] !== undefined && compLecons.length === 0 && (
+                    <p style={{ fontSize: 13, color: "rgba(245,240,232,0.3)", padding: "8px 0" }}>
+                      Aucune leçon disponible pour cette compétence.
                     </p>
                   )}
                   {compLecons.map((lecon) => (
