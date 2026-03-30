@@ -325,3 +325,24 @@ Base domain: `https://de6e7509-e406-4f21-94d6-d3ad05cc4048-00-v7m9gxw97thh.spock
 | Student — Aminata Coulibaly (Sainte-Famille) | `/web-app/student/a0a544f0-f517-499d-b5d7-688f5b5742d2` |
 | Teacher — M. Kouassi Yao | `/web-app/teacher/84740af7-ec39-46b7-b5d1-622348e18825` |
 | Teacher — Mme Adjoua Brou | `/web-app/teacher/adfe9bc2-4f89-4060-a091-591048e10c02` |
+
+## Stage 8 — Teacher Access Gate + Lesson Plan Cache
+
+### New tables
+- `school_licences` — B2B licence per school: `status`, `plan_type` (standard/premium), `max_teachers`, `expires_at` (null = indefinite). Pilot schools bypass this table via `schools.is_pilot_school`.
+- `lesson_plan_cache` — caches generated lesson plans per `(teacher_id, lecon_id, class_name)` for 24h. Prevents duplicate Claude calls on regeneration.
+
+### New middleware: `artifacts/api-server/src/middleware/teacherAccessGate.ts`
+- `resolveTeacherAccess(teacherId)` — pilot bypass first, then checks `school_licences` for active licence
+- `requireTeacherAccess` middleware — 402 with French error if no access; fail-open on DB error
+- Applied to: `POST /api/teachers/:id/lesson-plan`
+
+### Cache behaviour in lesson-plan route
+- Cache hit: streams full plan as a single SSE token event + `done`, sets `X-Cache: HIT`, never calls Claude
+- Cache miss: streams from Claude, saves result to cache (fire-and-forget) once > 100 chars
+- TTL enforced in SQL: `generated_at > NOW() - INTERVAL '24 hours'`
+
+### Cost model
+- Pilot schools: full access, no charge gate
+- Non-pilot: `school_licences` row required (admin-inserted)
+- Target school licence: 15,000 XOF/month covers ~230 plan generations at 6× margin

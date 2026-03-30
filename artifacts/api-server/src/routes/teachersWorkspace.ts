@@ -5,12 +5,14 @@ import {
   teachers, lecons, competences, teacherStudents,
   masteryScores, sessions, students,
   assessments, assessmentQuestions, assessmentResponses,
+  lessonPlanCache,
 } from "@workspace/db/schema";
 import { eq, and, inArray, avg, count, sql } from "drizzle-orm";
 import {
   GenerateLessonPlanBody,
   GetClassHeatmapResponse,
 } from "@workspace/api-zod";
+import { requireTeacherAccess } from "../middleware/teacherAccessGate";
 
 const router: IRouter = Router();
 const client = new Anthropic();
@@ -18,10 +20,10 @@ const MODEL = "claude-sonnet-4-6";
 
 // ─── POST /api/teachers/:id/lesson-plan ───────────────────────────────────────
 // Streams a Claude-generated APC lesson plan (teacher-register French).
-// Updates last_prepared_lecon_id on the teacher record (fire-and-forget).
+// Gated by school licence (pilot schools bypass). Cached 24h per leçon+class.
 
-router.post("/:id/lesson-plan", async (req, res) => {
-  const { id } = req.params;
+router.post("/:id/lesson-plan", requireTeacherAccess, async (req, res) => {
+  const id = req.params.id as string;
   const body = GenerateLessonPlanBody.safeParse(req.body);
   if (!body.success) {
     res.status(400).json({ error: "Invalid request body" });
@@ -41,6 +43,33 @@ router.post("/:id/lesson-plan", async (req, res) => {
     .where(eq(competences.id, lecon.competenceId));
 
   if (!competence) { res.status(404).json({ error: "Competence not found" }); return; }
+
+  // ── Cache check (24h TTL) ──────────────────────────────────────────────────
+  const [cached] = await db
+    .select()
+    .from(lessonPlanCache)
+    .where(
+      and(
+        eq(lessonPlanCache.teacherId, id),
+        eq(lessonPlanCache.leconId, leconId),
+        eq(lessonPlanCache.className, className),
+        sql`${lessonPlanCache.generatedAt} > NOW() - INTERVAL '24 hours'`
+      )
+    )
+    .limit(1);
+
+  if (cached) {
+    req.log.info({ teacherId: id, leconId, className }, "Lesson plan cache hit — skipping Claude call");
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Cache", "HIT");
+    res.flushHeaders();
+    res.write(`data: ${JSON.stringify({ type: "token", delta: cached.planMarkdown })}\n\n`);
+    res.write(`data: ${JSON.stringify({ type: "done", fromCache: true })}\n\n`);
+    res.end();
+    return;
+  }
 
   // Fire-and-forget: update last prepared leçon — don't block the stream
   db.update(teachers)
@@ -143,11 +172,14 @@ ${criteresText}
       messages: [{ role: "user", content: userPrompt }],
     });
 
+    let fullText = "";
+
     for await (const chunk of stream) {
       if (
         chunk.type === "content_block_delta" &&
         chunk.delta.type === "text_delta"
       ) {
+        fullText += chunk.delta.text;
         res.write(
           `data: ${JSON.stringify({ type: "token", delta: chunk.delta.text })}\n\n`
         );
@@ -156,6 +188,13 @@ ${criteresText}
 
     res.write(`data: ${JSON.stringify({ type: "done" })}\n\n`);
     res.end();
+
+    // Fire-and-forget: save to cache — do not block the response
+    if (fullText.length > 100) {
+      db.insert(lessonPlanCache)
+        .values({ teacherId: id, leconId, className, planMarkdown: fullText })
+        .catch((err) => req.log.warn(err, "Failed to write lesson plan cache"));
+    }
   } catch (err) {
     req.log.error(err, "Lesson plan generation failed");
     if (!res.headersSent) {
