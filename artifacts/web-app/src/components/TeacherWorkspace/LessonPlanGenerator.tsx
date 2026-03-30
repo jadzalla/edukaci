@@ -329,12 +329,90 @@ export function LessonPlanGenerator({ teacher, quickPickOptions, apiBase = "/api
     }
   };
 
+  // Copy as rich HTML → pastes formatted into Word, Google Docs, Gmail, WhatsApp Web
   const copyPlan = async () => {
+    const html = planRef.current?.innerHTML ?? "";
     try {
-      await navigator.clipboard.writeText(planText);
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/html": new Blob([`<meta charset="utf-8">${html}`], { type: "text/html" }),
+          "text/plain": new Blob([planText], { type: "text/plain" }),
+        }),
+      ]);
       setCopying(true);
       setTimeout(() => setCopying(false), 1800);
-    } catch { /* clipboard not available */ }
+    } catch {
+      // Fallback: plain text
+      try {
+        await navigator.clipboard.writeText(planText);
+        setCopying(true);
+        setTimeout(() => setCopying(false), 1800);
+      } catch { /* clipboard unavailable */ }
+    }
+  };
+
+  // Open formatted print window → use browser "Save as PDF"
+  const printPlan = () => {
+    const html = planRef.current?.innerHTML ?? "";
+    const leconTitle = selectedLecon?.leconTitre ?? "Fiche de préparation";
+    const win = window.open("", "_blank", "width=860,height=1100");
+    if (!win) return;
+    win.document.write(`<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>${leconTitle} — Edukaci</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&display=swap');
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Sora', 'Georgia', serif;
+      font-size: 13px;
+      line-height: 1.75;
+      color: #1a1a1a;
+      max-width: 750px;
+      margin: 0 auto;
+      padding: 48px 40px;
+    }
+    .print-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 2px solid #1d9e75;
+      padding-bottom: 10px;
+      margin-bottom: 24px;
+    }
+    .print-header .brand { font-size: 11px; color: #1d9e75; font-weight: 700; letter-spacing: 0.08em; }
+    .print-header .teacher { font-size: 12px; color: rgba(26,26,26,0.5); }
+    h1 { font-size: 20px; font-weight: 900; margin: 0 0 18px; }
+    h2 { font-size: 17px; font-weight: 800; margin: 0 0 14px; }
+    h3 { font-size: 15px; font-weight: 700; margin: 20px 0 6px; border-bottom: 1px solid rgba(26,26,26,0.1); padding-bottom: 4px; }
+    h4 { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #1d9e75; margin: 16px 0 4px; }
+    p { margin: 4px 0; }
+    ul { margin: 6px 0 10px; padding-left: 20px; }
+    li { margin: 2px 0; }
+    hr { border: none; border-top: 1px solid rgba(26,26,26,0.1); margin: 14px 0; }
+    table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 12px; }
+    th { text-align: left; padding: 7px 10px; background: #f0faf5; border-bottom: 2px solid #1d9e75; color: #1d9e75; font-weight: 700; }
+    td { padding: 6px 10px; border-bottom: 1px solid rgba(26,26,26,0.07); vertical-align: top; }
+    .print-footer { margin-top: 32px; font-size: 10px; color: rgba(26,26,26,0.3); text-align: center; }
+    @media print {
+      body { padding: 0; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-header">
+    <span class="brand">EDUKACI — DPFC APC</span>
+    <span class="teacher">${teacher.fullName} · ${className}</span>
+  </div>
+  ${html}
+  <div class="print-footer">Généré par Edukaci · edukaci.ci</div>
+  <script>window.onload = () => { window.print(); }<\/script>
+</body>
+</html>`);
+    win.document.close();
   };
 
   const reset = () => {
@@ -473,63 +551,89 @@ export function LessonPlanGenerator({ teacher, quickPickOptions, apiBase = "/api
         <div
           style={{
             flexShrink: 0,
-            padding: "12px 16px 28px",
+            padding: "10px 16px 28px",
             borderTop: "1px solid rgba(26,26,26,0.08)",
             background: "#fff",
             display: "flex",
-            gap: 10,
+            flexDirection: "column",
+            gap: 8,
           }}
         >
-          <button
-            onClick={copyPlan}
-            style={{
-              flex: 1,
-              padding: "15px",
-              borderRadius: 14,
-              border: "none",
-              background: "#1d9e75",
-              color: "#fff",
-              fontSize: 14,
-              fontWeight: 700,
-              cursor: "pointer",
-              fontFamily: "inherit",
-            }}
-          >
-            {copying ? "Copié ✓" : "Copier la fiche"}
-          </button>
-          {selectedLecon && (
+          {/* Primary row: PDF + Copy */}
+          <div style={{ display: "flex", gap: 8 }}>
             <button
-              onClick={() => generate(selectedLecon, true)}
-              title="Générer une nouvelle version (ignore le cache)"
+              onClick={printPlan}
               style={{
-                padding: "15px 14px",
+                flex: 1,
+                padding: "14px",
                 borderRadius: 14,
-                border: "1px solid rgba(26,26,26,0.1)",
-                background: "#fff",
-                color: "#1a1a1a",
-                fontSize: 13,
+                border: "none",
+                background: "#1d9e75",
+                color: "#fff",
+                fontSize: 14,
+                fontWeight: 700,
                 cursor: "pointer",
                 fontFamily: "inherit",
               }}
             >
-              ↺ Regénérer
+              Enregistrer PDF
             </button>
-          )}
-          <button
-            onClick={reset}
-            style={{
-              padding: "15px 14px",
-              borderRadius: 14,
-              border: "1px solid rgba(26,26,26,0.1)",
-              background: "#fff",
-              color: "#1a1a1a",
-              fontSize: 13,
-              cursor: "pointer",
-              fontFamily: "inherit",
-            }}
-          >
-            Nouvelle
-          </button>
+            <button
+              onClick={copyPlan}
+              style={{
+                flex: 1,
+                padding: "14px",
+                borderRadius: 14,
+                border: "1px solid rgba(26,26,26,0.15)",
+                background: "#fff",
+                color: "#1a1a1a",
+                fontSize: 14,
+                fontWeight: 600,
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              {copying ? "Copié ✓" : "Copier"}
+            </button>
+          </div>
+          {/* Secondary row: Regénérer + Nouvelle */}
+          <div style={{ display: "flex", gap: 8 }}>
+            {selectedLecon && (
+              <button
+                onClick={() => generate(selectedLecon, true)}
+                title="Nouvelle version (ignore le cache)"
+                style={{
+                  flex: 1,
+                  padding: "11px",
+                  borderRadius: 12,
+                  border: "1px solid rgba(26,26,26,0.1)",
+                  background: "rgba(26,26,26,0.03)",
+                  color: "rgba(26,26,26,0.55)",
+                  fontSize: 12,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                ↺ Regénérer
+              </button>
+            )}
+            <button
+              onClick={reset}
+              style={{
+                flex: 1,
+                padding: "11px",
+                borderRadius: 12,
+                border: "1px solid rgba(26,26,26,0.1)",
+                background: "rgba(26,26,26,0.03)",
+                color: "rgba(26,26,26,0.55)",
+                fontSize: 12,
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              Nouvelle leçon
+            </button>
+          </div>
         </div>
       )}
     </div>
