@@ -164,10 +164,24 @@ td{padding:5px 6px;border-bottom:1px solid #eee}
 <script>
 var done=false;
 var G=${c.resultatGauche}, D=${c.resultatDroit};
+var phase=(new URLSearchParams(window.location.search).get('phase'))||'prediction';
+function applyPhase(p){
+  phase=p;
+  var btn=document.getElementById('btn');
+  var note=document.querySelector('.note');
+  if(p==='prediction'){
+    if(!done){btn.disabled=true;btn.style.background='#9fe1cb';}
+    if(note)note.textContent='Fais ta prédiction dans le chat \u2014 tu lanceras l\u2019exp\u00e9rience en phase Observation.';
+  } else {
+    if(!done){btn.disabled=false;btn.style.background='';}
+    if(note)note.textContent='D\u00e9cris tes observations dans le chat avant de passer \u00e0 l\u2019analyse.';
+  }
+}
+window.addEventListener('message',function(e){if(e.data&&e.data.type==='phaseChange')applyPhase(e.data.phase);});
 function anim(ids,delay){ids.forEach(function(id,i){setTimeout(function(){var e=document.getElementById(id);if(e){e.style.opacity='1';e.style.transition='transform 0.6s ease-in,opacity 0.6s';e.style.transform='translateY(55px)';setTimeout(function(){e.style.opacity='0';},500);}},delay+i*150);})}
 function run(){
-  if(done)return; done=true;
-  var btn=document.getElementById('btn'); btn.disabled=true; btn.textContent='Expérience en cours\u2026';
+  if(done||phase==='prediction')return; done=true;
+  var btn=document.getElementById('btn'); btn.disabled=true; btn.textContent='Exp\u00e9rience en cours\u2026';
   anim(['dg1','dg2','dg3'],0);
   anim(['dd1','dd2','dd3'],100);
   setTimeout(function(){
@@ -181,17 +195,18 @@ function run(){
     if(pd){pd.style.height=(D*0.17)+'px';pd.style.transition='height 1.2s ease-out';}
   },950);
   setTimeout(function(){
-    document.getElementById('vg').textContent=G+' unités';
-    document.getElementById('vd').textContent=D+' unités';
-    document.getElementById('rg').textContent=G+' unités';
-    document.getElementById('rd').textContent=D+' unités';
+    document.getElementById('vg').textContent=G+' unit\u00e9s';
+    document.getElementById('vd').textContent=D+' unit\u00e9s';
+    document.getElementById('rg').textContent=G+' unit\u00e9s';
+    document.getElementById('rd').textContent=D+' unit\u00e9s';
     document.getElementById('og').textContent=G<20?'Eau claire':'Eau trouble';
-    document.getElementById('od').textContent=D>50?'Eau très trouble':'Eau trouble';
+    document.getElementById('od').textContent=D>50?'Eau tr\u00e8s trouble':'Eau trouble';
     document.getElementById('results').classList.add('show');
-    btn.textContent='Expérience terminée';
+    btn.textContent='Exp\u00e9rience termin\u00e9e';
     setTimeout(function(){document.getElementById('concl').style.display='block';},1400);
   },2300);
 }
+window.addEventListener('load',function(){applyPhase(phase);});
 </script>
 </body>
 </html>`;

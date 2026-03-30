@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useLayoutEffect } from "react";
 
 type Phase = "prediction" | "observation" | "analyse";
 
@@ -42,6 +42,7 @@ export function VirtualLab({ tpFicheId, studentId, apiBase = "/api" }: Props) {
   const [error, setError] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const simIframeRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
     fetch(`${apiBase}/tp/start`, {
@@ -67,6 +68,15 @@ export function VirtualLab({ tpFicheId, studentId, apiBase = "/api" }: Props) {
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  // Broadcast current phase to the sim iframe whenever it changes or the iframe loads
+  const sendPhaseToSim = useCallback(() => {
+    simIframeRef.current?.contentWindow?.postMessage({ type: "phaseChange", phase }, "*");
+  }, [phase]);
+
+  useLayoutEffect(() => {
+    sendPhaseToSim();
+  }, [sendPhaseToSim]);
 
   const sendMessage = useCallback(async () => {
     if (!input.trim() || !sessionId || streaming) return;
@@ -223,10 +233,12 @@ export function VirtualLab({ tpFicheId, studentId, apiBase = "/api" }: Props) {
           </>
         ) : (
           <iframe
+            ref={simIframeRef}
             src={`${apiBase}/tp/${tpFicheId}/sim`}
             className="w-full h-full border-0"
             title={session.tpTitre}
             sandbox="allow-scripts"
+            onLoad={sendPhaseToSim}
           />
         )}
       </div>
@@ -267,7 +279,7 @@ export function VirtualLab({ tpFicheId, studentId, apiBase = "/api" }: Props) {
                 disabled={streaming}
                 lang="fr"
                 spellCheck
-                className="flex-1 resize-none rounded-xl border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:border-green-600 disabled:opacity-50"
+                className="flex-1 resize-none rounded-xl border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 bg-white focus:outline-none focus:border-green-600 disabled:opacity-50"
               />
               <button
                 onClick={sendMessage}
