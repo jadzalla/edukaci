@@ -14,6 +14,7 @@ const client = new Anthropic();
 
 const MODEL = "claude-sonnet-4-6";
 const MAX_TOKENS = 1024;
+const MAX_STUDENT_TURNS = 8; // After this many exchanges, redirect student to review the lesson
 
 // POST /api/tutor/start
 // System prompt assembled once, persisted to sessions.system_prompt_text.
@@ -108,6 +109,20 @@ router.post("/message", async (req, res) => {
 
     history.push({ role: "user", content: message });
 
+    // Count how many messages the student has sent (including this one)
+    const studentTurns = history.filter((m) => m.role === "user").length;
+    const isExhausted = studentTurns >= MAX_STUDENT_TURNS;
+
+    // For the final turn, override the system prompt to request a graceful wrap-up
+    const effectiveSystemPrompt = isExhausted
+      ? systemPrompt +
+        `\n\n---\nALERTE FIN DE SESSION : L'élève a maintenant eu ${studentTurns} échanges dans cette session. ` +
+        `Tu dois conclure cette session de façon chaleureuse et bienveillante. ` +
+        `Dis-lui que vous avez bien travaillé ensemble, mais qu'il lui serait très bénéfique de relire attentivement la leçon avant de revenir faire une nouvelle session. ` +
+        `Encourage-le sincèrement et rappelle-lui que relire, c'est progresser. ` +
+        `Ne pose PAS de nouvelle question — c'est la conclusion de la session.`
+      : systemPrompt;
+
     const toolCtx: ToolCallContext = {
       sessionId,
       studentId: session.studentId,
@@ -124,7 +139,7 @@ router.post("/message", async (req, res) => {
       const response = await client.messages.create({
         model: MODEL,
         max_tokens: MAX_TOKENS,
-        system: systemPrompt,
+        system: effectiveSystemPrompt,
         tools: edukaci_tools,
         messages: messagesToSend,
       });
@@ -192,7 +207,7 @@ router.post("/message", async (req, res) => {
       res.write(`data: ${JSON.stringify({ type: "token", delta: finalText.slice(i, i + CHUNK_SIZE) })}\n\n`);
     }
 
-    res.write(`data: ${JSON.stringify({ type: "done", sessionId })}\n\n`);
+    res.write(`data: ${JSON.stringify({ type: "done", sessionId, sessionExhausted: isExhausted })}\n\n`);
     res.end();
   } catch (err) {
     req.log.error(err, "Tutor message failed");

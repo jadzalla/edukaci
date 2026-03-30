@@ -137,6 +137,7 @@ export function StudentApp({ studentId, apiBase = "/api" }: Props) {
             competenceLibelle={current.competenceLibelle}
             apiBase={apiBase}
             onNameResolved={onNameResolved}
+            onBack={pop}
           />
         )}
 

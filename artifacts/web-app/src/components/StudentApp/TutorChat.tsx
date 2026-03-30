@@ -32,10 +32,11 @@ interface Props {
   competenceLibelle: string;
   apiBase: string;
   onNameResolved?: (name: string) => void;
+  onBack?: () => void;
 }
 
 export function TutorChat({
-  studentId, leconId, leconTitre, competenceLibelle, apiBase, onNameResolved,
+  studentId, leconId, leconTitre, competenceLibelle, apiBase, onNameResolved, onBack,
 }: Props) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
@@ -43,6 +44,7 @@ export function TutorChat({
   const [streaming, setStreaming] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [exhausted, setExhausted] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -107,6 +109,8 @@ export function TutorChat({
                 u[u.length - 1] = { role: "assistant", content: buf };
                 return u;
               });
+            } else if (ev.type === "done" && ev.sessionExhausted) {
+              setExhausted(true);
             }
           } catch { /* skip */ }
         }
@@ -200,59 +204,104 @@ export function TutorChat({
         <div ref={chatEndRef} />
       </div>
 
-      <div
-        style={{
-          padding: "12px 16px 20px",
-          borderTop: "1px solid rgba(255,255,255,0.06)",
-          flexShrink: 0,
-          display: "flex",
-          gap: 10,
-          alignItems: "flex-end",
-        }}
-      >
-        <textarea
-          ref={inputRef}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={onKey}
-          placeholder="Ta réponse…"
-          rows={2}
-          disabled={streaming}
-          lang="fr"
-          spellCheck
+      {exhausted ? (
+        <div
           style={{
-            flex: 1,
-            resize: "none",
-            background: "rgba(255,255,255,0.07)",
-            border: "1px solid rgba(255,255,255,0.12)",
-            borderRadius: 16,
-            padding: "12px 16px",
-            fontSize: 15,
-            color: "#f5f0e8",
-            outline: "none",
-            fontFamily: "inherit",
-            lineHeight: 1.5,
-          }}
-        />
-        <button
-          onClick={send}
-          disabled={!input.trim() || streaming}
-          style={{
-            background: input.trim() && !streaming ? "#1d9e75" : "rgba(29,158,117,0.2)",
-            border: "none",
-            borderRadius: 14,
-            padding: "14px 18px",
-            cursor: input.trim() && !streaming ? "pointer" : "default",
-            color: input.trim() && !streaming ? "#fff" : "rgba(29,158,117,0.5)",
-            fontSize: 18,
-            transition: "background 0.15s, color 0.15s",
+            padding: "16px 20px 24px",
+            borderTop: "1px solid rgba(255,255,255,0.06)",
             flexShrink: 0,
           }}
-          aria-label="Envoyer"
         >
-          ↑
-        </button>
-      </div>
+          <div
+            style={{
+              background: "rgba(29,158,117,0.08)",
+              border: "1px solid rgba(29,158,117,0.25)",
+              borderRadius: 16,
+              padding: "16px 18px",
+              textAlign: "center",
+            }}
+          >
+            <p style={{ fontSize: 13, color: "rgba(245,240,232,0.55)", marginBottom: 4 }}>
+              Session terminée
+            </p>
+            <p style={{ fontSize: 14, color: "#f5f0e8", marginBottom: 14, lineHeight: 1.5 }}>
+              Relis la leçon <strong>«&nbsp;{leconTitre}&nbsp;»</strong> et reviens lancer une nouvelle session quand tu es prêt·e.
+            </p>
+            {onBack && (
+              <button
+                onClick={onBack}
+                style={{
+                  background: "#1d9e75",
+                  border: "none",
+                  borderRadius: 12,
+                  padding: "12px 28px",
+                  color: "#fff",
+                  fontSize: 15,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                }}
+              >
+                Retour à la leçon
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div
+          style={{
+            padding: "12px 16px 20px",
+            borderTop: "1px solid rgba(255,255,255,0.06)",
+            flexShrink: 0,
+            display: "flex",
+            gap: 10,
+            alignItems: "flex-end",
+          }}
+        >
+          <textarea
+            ref={inputRef}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={onKey}
+            placeholder="Ta réponse…"
+            rows={2}
+            disabled={streaming}
+            lang="fr"
+            spellCheck
+            style={{
+              flex: 1,
+              resize: "none",
+              background: "rgba(255,255,255,0.07)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              borderRadius: 16,
+              padding: "12px 16px",
+              fontSize: 15,
+              color: "#f5f0e8",
+              outline: "none",
+              fontFamily: "inherit",
+              lineHeight: 1.5,
+            }}
+          />
+          <button
+            onClick={send}
+            disabled={!input.trim() || streaming}
+            style={{
+              background: input.trim() && !streaming ? "#1d9e75" : "rgba(29,158,117,0.2)",
+              border: "none",
+              borderRadius: 14,
+              padding: "14px 18px",
+              cursor: input.trim() && !streaming ? "pointer" : "default",
+              color: input.trim() && !streaming ? "#fff" : "rgba(29,158,117,0.5)",
+              fontSize: 18,
+              transition: "background 0.15s, color 0.15s",
+              flexShrink: 0,
+            }}
+            aria-label="Envoyer"
+          >
+            ↑
+          </button>
+        </div>
+      )}
     </div>
   );
 }
