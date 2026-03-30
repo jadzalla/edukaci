@@ -138,7 +138,7 @@ ${criteresText}
   try {
     const stream = await client.messages.stream({
       model: MODEL,
-      max_tokens: 2048,
+      max_tokens: 4096,
       system: systemPrompt,
       messages: [{ role: "user", content: userPrompt }],
     });
