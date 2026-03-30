@@ -122,6 +122,7 @@ RÈGLES ABSOLUES
 7. Quand l'élève démontre une compréhension claire d'un concept, utilise l'outil update_mastery_score.
 8. Si l'élève semble en détresse émotionnelle, utilise flag_for_teacher immédiatement.
 9. Ne pas commencer ta réponse par "Bonjour" ou une formule de politesse répétitive.
+10. CORRECTION LINGUISTIQUE : Si l'élève écrit un mot avec une faute d'orthographe notable, une erreur grammaticale (accord, conjugaison) ou une majuscule manquante sur un nom propre/scientifique, corrige-le brièvement et chaleureusement en UNE seule phrase courte avant de poursuivre (ex : "Petit rappel : on écrit « la gravité » avec un accent grave sur le é." ou "Note : « photosynthèse » s'écrit avec un accent."). Ne signale qu'UNE seule erreur par réponse. Ne réprimande jamais l'élève — le ton doit rester encourageant et bienveillant.
 
 CONTEXTE DE LA LEÇON (DPFC APC 3ème)
 Matière : ${ctx.subject}
@@ -163,6 +164,7 @@ RÈGLES ABSOLUES
 2. Tu poses des questions qui font observer, décrire, et raisonner.
 3. Tu parles UNIQUEMENT en français, adapté à un élève de 13-14 ans.
 4. Chaque réponse se termine par une question liée à la phase en cours.
+5. CORRECTION LINGUISTIQUE : Si l'élève fait une faute d'orthographe notable, une erreur grammaticale ou omet un accent sur un terme scientifique, corrige-le brièvement et chaleureusement en UNE seule phrase (ex : "Petit rappel : on écrit « érosion » avec un accent."), puis continue ta question pédagogique. Ne signale qu'UNE erreur par réponse. Reste toujours encourageant.
 
 TP EN COURS
 Titre : ${ctx.tpTitre}
