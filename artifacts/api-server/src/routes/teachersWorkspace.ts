@@ -44,8 +44,9 @@ router.post("/:id/lesson-plan", requireTeacherAccess, async (req, res) => {
 
   if (!competence) { res.status(404).json({ error: "Competence not found" }); return; }
 
-  // ── Cache check (24h TTL) ──────────────────────────────────────────────────
-  const [cached] = await db
+  // ── Cache check (24h TTL) — skipped when ?force=true ─────────────────────
+  const forceRegenerate = req.query.force === "true";
+  const [cached] = forceRegenerate ? [undefined] : await db
     .select()
     .from(lessonPlanCache)
     .where(
@@ -167,7 +168,7 @@ ${criteresText}
   try {
     const stream = await client.messages.stream({
       model: MODEL,
-      max_tokens: 4096,
+      max_tokens: 8000,
       system: systemPrompt,
       messages: [{ role: "user", content: userPrompt }],
     });
@@ -189,11 +190,21 @@ ${criteresText}
     res.write(`data: ${JSON.stringify({ type: "done" })}\n\n`);
     res.end();
 
-    // Fire-and-forget: save to cache — do not block the response
+    // Fire-and-forget: upsert into cache — delete old entry first, then insert
     if (fullText.length > 100) {
-      db.insert(lessonPlanCache)
-        .values({ teacherId: id, leconId, className, planMarkdown: fullText })
-        .catch((err) => req.log.warn(err, "Failed to write lesson plan cache"));
+      db.delete(lessonPlanCache)
+        .where(
+          and(
+            eq(lessonPlanCache.teacherId, id),
+            eq(lessonPlanCache.leconId, leconId),
+            eq(lessonPlanCache.className, className)
+          )
+        )
+        .then(() =>
+          db.insert(lessonPlanCache)
+            .values({ teacherId: id, leconId, className, planMarkdown: fullText })
+        )
+        .catch((err) => req.log.warn(err, "Failed to upsert lesson plan cache"));
     }
   } catch (err) {
     req.log.error(err, "Lesson plan generation failed");
