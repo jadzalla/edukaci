@@ -1,5 +1,25 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 
+// Lightweight inline markdown: ***b+i***, **bold**, *italic*, newlines
+function renderMd(text: string): React.ReactNode {
+  const lines = text.split("\n");
+  return lines.map((line, li) => {
+    const parts: React.ReactNode[] = [];
+    const re = /(\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|\*(.+?)\*)/g;
+    let last = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(line)) !== null) {
+      if (m.index > last) parts.push(line.slice(last, m.index));
+      if (m[2]) parts.push(<strong key={m.index}><em>{m[2]}</em></strong>);
+      else if (m[3]) parts.push(<strong key={m.index}>{m[3]}</strong>);
+      else if (m[4]) parts.push(<em key={m.index}>{m[4]}</em>);
+      last = re.lastIndex;
+    }
+    if (last < line.length) parts.push(line.slice(last));
+    return <span key={li}>{parts}{li < lines.length - 1 && <br />}</span>;
+  });
+}
+
 interface ChatMsg {
   role: "user" | "assistant";
   content: string;
@@ -169,9 +189,11 @@ export function TutorChat({
                 color: msg.role === "user" ? "#fff" : "#f5f0e8",
               }}
             >
-              {msg.content || (streaming && i === messages.length - 1
-                ? <span style={{ opacity: 0.4 }}>…</span>
-                : null)}
+              {msg.content
+                ? (msg.role === "assistant" ? renderMd(msg.content) : msg.content)
+                : (streaming && i === messages.length - 1
+                    ? <span style={{ opacity: 0.4 }}>…</span>
+                    : null)}
             </div>
           </div>
         ))}

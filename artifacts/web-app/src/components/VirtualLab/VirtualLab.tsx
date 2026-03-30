@@ -1,5 +1,24 @@
 import { useState, useEffect, useRef, useCallback, useLayoutEffect } from "react";
 
+function renderMd(text: string): React.ReactNode {
+  const lines = text.split("\n");
+  return lines.map((line, li) => {
+    const parts: React.ReactNode[] = [];
+    const re = /(\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|\*(.+?)\*)/g;
+    let last = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(line)) !== null) {
+      if (m.index > last) parts.push(line.slice(last, m.index));
+      if (m[2]) parts.push(<strong key={m.index}><em>{m[2]}</em></strong>);
+      else if (m[3]) parts.push(<strong key={m.index}>{m[3]}</strong>);
+      else if (m[4]) parts.push(<em key={m.index}>{m[4]}</em>);
+      last = re.lastIndex;
+    }
+    if (last < line.length) parts.push(line.slice(last));
+    return <span key={li}>{parts}{li < lines.length - 1 && <br />}</span>;
+  });
+}
+
 type Phase = "prediction" | "observation" | "analyse";
 
 const PHASE_LABELS: Record<Phase, string> = {
@@ -258,8 +277,9 @@ export function VirtualLab({ tpFicheId, studentId, apiBase = "/api" }: Props) {
                     : "bg-white border border-gray-200 text-gray-800 rounded-bl-sm"
                 }`}
               >
-                {msg.content ||
-                  (streaming && i === messages.length - 1 ? "…" : "")}
+                {msg.content
+                  ? (msg.role === "assistant" ? renderMd(msg.content) : msg.content)
+                  : (streaming && i === messages.length - 1 ? <span style={{ opacity: 0.4 }}>…</span> : null)}
               </div>
             </div>
           ))}
