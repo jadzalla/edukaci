@@ -4,6 +4,7 @@ import { db } from "@workspace/db";
 import {
   teachers, lecons, competences, teacherStudents,
   masteryScores, sessions, students,
+  assessments, assessmentQuestions, assessmentResponses,
 } from "@workspace/db/schema";
 import { eq, and, inArray, avg, count, sql } from "drizzle-orm";
 import {
@@ -296,6 +297,104 @@ router.get("/:id/flagged-sessions", async (req, res) => {
       flaggedAt: f.flaggedAt?.toISOString() ?? new Date().toISOString(),
     }))
   );
+});
+
+// ─── GET /api/teachers/:id/pending-grades ─────────────────────────────────────
+router.get("/:id/pending-grades", async (req, res) => {
+  const { id } = req.params;
+
+  const [teacher] = await db.select().from(teachers).where(eq(teachers.id, id));
+  if (!teacher) { res.status(404).json({ error: `Teacher not found: ${id}` }); return; }
+
+  const links = await db
+    .select({ studentId: teacherStudents.studentId })
+    .from(teacherStudents)
+    .where(eq(teacherStudents.teacherId, id));
+
+  const studentIds = links.map((l) => l.studentId);
+  if (studentIds.length === 0) { res.json([]); return; }
+
+  const pending = await db
+    .select({
+      responseId: assessmentResponses.id,
+      studentId: assessmentResponses.studentId,
+      studentName: students.fullName,
+      assessmentId: assessmentResponses.assessmentId,
+      assessmentType: assessments.type,
+      questionId: assessmentResponses.questionId,
+      responseText: assessmentResponses.responseText,
+      maxScore: assessmentResponses.maxScore,
+      submittedAt: assessmentResponses.createdAt,
+      questionText: sql<string>`(${assessmentQuestions.questionJson}->>'question')`,
+      correctAnswer: sql<string>`(${assessmentQuestions.questionJson}->>'correctAnswer')`,
+      explanation: sql<string>`(${assessmentQuestions.questionJson}->>'explanation')`,
+      competenceId: sql<string>`(${assessmentQuestions.questionJson}->>'competenceId')`,
+    })
+    .from(assessmentResponses)
+    .innerJoin(students, eq(assessmentResponses.studentId, students.id))
+    .innerJoin(assessments, eq(assessmentResponses.assessmentId, assessments.id))
+    .innerJoin(assessmentQuestions, eq(assessmentResponses.questionId, assessmentQuestions.id))
+    .where(
+      and(
+        inArray(assessmentResponses.studentId, studentIds),
+        sql`(${assessmentQuestions.questionJson}->>'type') = 'open'`,
+        sql`${assessmentResponses.scoreAwarded} IS NULL`
+      )
+    )
+    .orderBy(sql`${assessmentResponses.createdAt} asc`)
+    .limit(100);
+
+  res.json(pending.map((r) => ({
+    responseId: r.responseId,
+    studentId: r.studentId,
+    studentName: r.studentName,
+    assessmentId: r.assessmentId,
+    assessmentType: r.assessmentType,
+    questionId: r.questionId,
+    responseText: r.responseText,
+    maxScore: r.maxScore,
+    submittedAt: r.submittedAt?.toISOString() ?? null,
+    questionText: r.questionText ?? "",
+    correctAnswer: r.correctAnswer ?? "",
+    explanation: r.explanation ?? "",
+    competenceId: r.competenceId ?? "",
+  })));
+});
+
+// ─── POST /api/teachers/:id/grade-response ────────────────────────────────────
+router.post("/:id/grade-response", async (req, res) => {
+  const { id } = req.params;
+  const { responseId, scoreAwarded } = req.body as {
+    responseId: string;
+    scoreAwarded: number;
+  };
+
+  if (!responseId || typeof scoreAwarded !== "number") {
+    res.status(400).json({ error: "responseId and scoreAwarded required" });
+    return;
+  }
+
+  const [teacher] = await db.select().from(teachers).where(eq(teachers.id, id));
+  if (!teacher) { res.status(404).json({ error: `Teacher not found: ${id}` }); return; }
+
+  const [response] = await db
+    .select()
+    .from(assessmentResponses)
+    .where(eq(assessmentResponses.id, responseId));
+
+  if (!response) {
+    res.status(404).json({ error: `Response not found: ${responseId}` });
+    return;
+  }
+
+  const clamped = Math.max(0, Math.min(scoreAwarded, response.maxScore));
+
+  await db
+    .update(assessmentResponses)
+    .set({ scoreAwarded: clamped, gradedAt: new Date() })
+    .where(eq(assessmentResponses.id, responseId));
+
+  res.json({ responseId, scoreAwarded: clamped, maxScore: response.maxScore });
 });
 
 export default router;

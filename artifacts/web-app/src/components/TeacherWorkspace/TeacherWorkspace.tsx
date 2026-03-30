@@ -2,8 +2,9 @@ import { useState, useEffect } from "react";
 import { LessonPlanGenerator } from "./LessonPlanGenerator";
 import { MasteryHeatmap } from "./MasteryHeatmap";
 import { FlaggedSessionsList } from "./FlaggedSessionsList";
+import { GradingView } from "./GradingView";
 
-type Tab = "plan" | "heatmap" | "flagged";
+type Tab = "plan" | "heatmap" | "flagged" | "grading";
 
 interface Props {
   teacherId: string;
@@ -15,6 +16,7 @@ export function TeacherWorkspace({ teacherId, apiBase = "/api" }: Props) {
   const [dashData, setDashData] = useState<any>(null);
   const [heatmap, setHeatmap] = useState<any>(null);
   const [flagged, setFlagged] = useState<any[]>([]);
+  const [pendingGradingCount, setPendingGradingCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,11 +25,13 @@ export function TeacherWorkspace({ teacherId, apiBase = "/api" }: Props) {
       fetch(`${apiBase}/teachers/${teacherId}/dashboard-data`).then((r) => r.json()),
       fetch(`${apiBase}/teachers/${teacherId}/heatmap`).then((r) => r.json()),
       fetch(`${apiBase}/teachers/${teacherId}/flagged-sessions`).then((r) => r.json()),
+      fetch(`${apiBase}/teachers/${teacherId}/pending-grades`).then((r) => r.json()),
     ])
-      .then(([dash, heat, flags]) => {
+      .then(([dash, heat, flags, pending]) => {
         setDashData(dash);
         setHeatmap(heat);
         setFlagged(Array.isArray(flags) ? flags : []);
+        setPendingGradingCount(Array.isArray(pending) ? pending.length : 0);
       })
       .catch(() => setError("Impossible de charger le tableau de bord."))
       .finally(() => setLoading(false));
@@ -55,6 +59,7 @@ export function TeacherWorkspace({ teacherId, apiBase = "/api" }: Props) {
     { id: "plan", label: "Fiche de cours" },
     { id: "heatmap", label: "Maîtrise" },
     { id: "flagged", label: "Signalements", badge: flaggedCount > 0 ? flaggedCount : undefined },
+    { id: "grading", label: "Corrections", badge: pendingGradingCount > 0 ? pendingGradingCount : undefined },
   ];
 
   return (
@@ -112,6 +117,15 @@ export function TeacherWorkspace({ teacherId, apiBase = "/api" }: Props) {
         {tab === "flagged" && (
           <div className="h-full overflow-y-auto">
             <FlaggedSessionsList sessions={flagged} />
+          </div>
+        )}
+        {tab === "grading" && (
+          <div className="h-full overflow-y-auto">
+            <GradingView
+              teacherId={teacherId}
+              apiBase={apiBase}
+              onPendingCountChange={setPendingGradingCount}
+            />
           </div>
         )}
       </div>
