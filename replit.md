@@ -310,3 +310,18 @@ Generated Zod schemas. Barrel at `src/index.ts` re-exports everything from `./ge
 - Subscription gate with unknown student: HTTP 402 + French error ✓
 - CinetPay webhook simulation: `{received: true}` ✓
 - TypeScript typecheck: 0 errors ✓
+
+## User Preferences
+
+- **Always provide clickable test links** after every update so the user can immediately verify the changes in the browser.
+
+## Pilot Test Links (always include after updates)
+
+Base domain: `https://de6e7509-e406-4f21-94d6-d3ad05cc4048-00-v7m9gxw97thh.spock.replit.dev`
+
+| Who | URL |
+|-----|-----|
+| Student — Konan Ekra (Les Lumières) | `/web-app/student/7b26f0ac-d2d9-47c4-8e50-522569aabe09` |
+| Student — Aminata Coulibaly (Sainte-Famille) | `/web-app/student/a0a544f0-f517-499d-b5d7-688f5b5742d2` |
+| Teacher — M. Kouassi Yao | `/web-app/teacher/84740af7-ec39-46b7-b5d1-622348e18825` |
+| Teacher — Mme Adjoua Brou | `/web-app/teacher/adfe9bc2-4f89-4060-a091-591048e10c02` |
