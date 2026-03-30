@@ -39,13 +39,24 @@ const SUBJECT_META: Record<string, { label: string; color: string; bg: string }>
   SVT: { label: "SVT", color: "#4ade80", bg: "rgba(74,222,128,0.08)" },
 };
 
+interface AssignedAssessment {
+  classAssessmentId: string;
+  assessmentId: string;
+  subject: string;
+  competenceId: string | null;
+  assessmentType: string;
+  className: string;
+  assignedAt: string;
+}
+
 export function SubjectView({
-  studentId: _studentId, subject, apiBase, onStartTutor, onStartLab, onStartAssessment,
+  studentId, subject, apiBase, onStartTutor, onStartLab, onStartAssessment,
 }: Props) {
   const [competences, setCompetences] = useState<Competence[]>([]);
   const [expandedComp, setExpandedComp] = useState<string | null>(null);
   const [leconsByComp, setLeconsByComp] = useState<Record<string, Lecon[]>>({});
   const [tpFiches, setTpFiches] = useState<TpFiche[]>([]);
+  const [assignedAssessments, setAssignedAssessments] = useState<AssignedAssessment[]>([]);
   const [loading, setLoading] = useState(true);
   const [generatingAssessment, setGeneratingAssessment] = useState<string | null>(null);
 
@@ -64,7 +75,12 @@ export function SubjectView({
         setTpFiches(Array.isArray(tps) ? tps : []);
       })
       .finally(() => setLoading(false));
-  }, [subject, apiBase]);
+
+    fetch(`${apiBase}/assessments/available?studentId=${studentId}&subject=${subject}`)
+      .then((r) => r.json())
+      .then((data) => setAssignedAssessments(Array.isArray(data) ? data : []))
+      .catch(() => {});
+  }, [subject, apiBase, studentId]);
 
   const expandCompetence = async (comp: Competence) => {
     if (expandedComp === comp.id) {
@@ -149,6 +165,39 @@ export function SubjectView({
           {competences.length} compétence(s) · Programme 3ème DPFC
         </p>
       </div>
+
+      {assignedAssessments.length > 0 && (
+        <div style={{ marginBottom: 20 }}>
+          <p style={{ fontSize: 11, fontWeight: 600, color: meta.color, textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: 8 }}>
+            Évaluation assignée par ton professeur
+          </p>
+          {assignedAssessments.map((a) => (
+            <button
+              key={a.classAssessmentId}
+              onClick={() => onStartAssessment(a.assessmentId, a.competenceId ?? "", [])}
+              style={{
+                width: "100%", background: `${meta.color}15`,
+                border: `1px solid ${meta.color}40`, borderRadius: 14,
+                padding: "14px 16px", cursor: "pointer", textAlign: "left",
+                display: "flex", alignItems: "center", gap: 12, marginBottom: 8,
+              }}
+            >
+              <span style={{ fontSize: 20, flexShrink: 0 }}>📝</span>
+              <div style={{ flex: 1 }}>
+                <span style={{ fontSize: 14, color: "#f5f0e8", fontWeight: 600, display: "block" }}>
+                  {a.assessmentType === "pre_pilot" ? "Évaluation pré-pilote" :
+                   a.assessmentType === "post_pilot" ? "Évaluation post-pilote" :
+                   "Évaluation formative"}
+                </span>
+                <span style={{ fontSize: 11, color: "rgba(245,240,232,0.4)", display: "block", marginTop: 2 }}>
+                  Assignée par ton professeur · {a.className}
+                </span>
+              </div>
+              <span style={{ color: meta.color, fontSize: 16, opacity: 0.7 }}>→</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 28 }}>
         {competences.map((comp) => {

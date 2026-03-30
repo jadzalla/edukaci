@@ -5,9 +5,10 @@ import {
   teachers, lecons, competences, teacherStudents,
   masteryScores, sessions, students,
   assessments, assessmentQuestions, assessmentResponses,
-  lessonPlanCache,
+  lessonPlanCache, tpFiches, classAssessments,
 } from "@workspace/db/schema";
 import { eq, and, inArray, avg, count, sql } from "drizzle-orm";
+import { generateAssessmentQuestions } from "../lib/generateAssessmentQuestions";
 import {
   GenerateLessonPlanBody,
   GetClassHeatmapResponse,
@@ -445,6 +446,368 @@ router.post("/:id/grade-response", async (req, res) => {
     .where(eq(assessmentResponses.id, responseId));
 
   res.json({ responseId, scoreAwarded: clamped, maxScore: response.maxScore });
+});
+
+// ─── GET /api/teachers/:id/students ──────────────────────────────────────────
+
+router.get("/:id/students", async (req, res) => {
+  const { id } = req.params;
+
+  const [teacher] = await db.select().from(teachers).where(eq(teachers.id, id));
+  if (!teacher) { res.status(404).json({ error: "Teacher not found" }); return; }
+
+  const rows = await db
+    .select({
+      studentId: students.id,
+      studentName: students.fullName,
+      gender: students.gender,
+      className: teacherStudents.className,
+    })
+    .from(teacherStudents)
+    .innerJoin(students, eq(teacherStudents.studentId, students.id))
+    .where(eq(teacherStudents.teacherId, id))
+    .orderBy(students.fullName);
+
+  if (rows.length === 0) { res.json([]); return; }
+
+  const studentIds = rows.map((r) => r.studentId);
+
+  const weekCounts = await db
+    .select({ studentId: sessions.studentId, sessionsCount: count() })
+    .from(sessions)
+    .where(
+      and(
+        inArray(sessions.studentId, studentIds),
+        sql`${sessions.startedAt} > NOW() - INTERVAL '7 days'`
+      )
+    )
+    .groupBy(sessions.studentId);
+
+  const weekMap = new Map(weekCounts.map((w) => [w.studentId, Number(w.sessionsCount)]));
+
+  const lastSessions = await db
+    .select({
+      studentId: sessions.studentId,
+      lastAt: sql<string>`MAX(${sessions.startedAt})`,
+    })
+    .from(sessions)
+    .where(inArray(sessions.studentId, studentIds))
+    .groupBy(sessions.studentId);
+
+  const lastMap = new Map(lastSessions.map((l) => [l.studentId, l.lastAt]));
+
+  res.json(rows.map((r) => ({
+    studentId: r.studentId,
+    studentName: r.studentName,
+    gender: r.gender ?? null,
+    className: r.className,
+    studentUrl: `/web-app/student/${r.studentId}`,
+    sessionsThisWeek: weekMap.get(r.studentId) ?? 0,
+    lastSessionAt: lastMap.get(r.studentId) ?? null,
+  })));
+});
+
+// ─── GET /api/teachers/:teacherId/students/:studentId/sessions ────────────────
+
+router.get("/:teacherId/students/:studentId/sessions", async (req, res) => {
+  const { teacherId, studentId } = req.params;
+
+  const [link] = await db
+    .select()
+    .from(teacherStudents)
+    .where(
+      and(
+        eq(teacherStudents.teacherId, teacherId),
+        eq(teacherStudents.studentId, studentId)
+      )
+    );
+
+  if (!link) {
+    res.status(403).json({ error: "Student not in your classes" });
+    return;
+  }
+
+  const recentSessions = await db
+    .select({
+      sessionId: sessions.id,
+      mode: sessions.mode,
+      leconId: sessions.leconId,
+      leconTitre: lecons.leconTitre,
+      tpFicheId: sessions.tpFicheId,
+      tpTitre: tpFiches.titre,
+      startedAt: sessions.startedAt,
+      endedAt: sessions.endedAt,
+      conversationLength: sql<number>`jsonb_array_length(${sessions.conversationHistory})`,
+      flaggedForTeacher: sessions.flaggedForTeacher,
+      flagReason: sessions.flagReason,
+    })
+    .from(sessions)
+    .leftJoin(lecons, eq(sessions.leconId, lecons.id))
+    .leftJoin(tpFiches, eq(sessions.tpFicheId, tpFiches.id))
+    .where(eq(sessions.studentId, studentId))
+    .orderBy(sql`${sessions.startedAt} desc`)
+    .limit(20);
+
+  res.json(recentSessions.map((s) => ({
+    sessionId: s.sessionId,
+    mode: s.mode,
+    leconId: s.leconId ?? null,
+    leconTitre: s.leconTitre ?? null,
+    tpFicheId: s.tpFicheId ?? null,
+    tpTitre: s.tpTitre ?? null,
+    startedAt: s.startedAt?.toISOString() ?? null,
+    durationMinutes:
+      s.startedAt && s.endedAt
+        ? Math.round((s.endedAt.getTime() - s.startedAt.getTime()) / 60000)
+        : null,
+    turnsCount: Math.floor(Number(s.conversationLength) / 2),
+    flaggedForTeacher: s.flaggedForTeacher ?? false,
+    flagReason: s.flagReason ?? null,
+  })));
+});
+
+// ─── GET /api/teachers/:id/activity-summary ───────────────────────────────────
+
+router.get("/:id/activity-summary", async (req, res) => {
+  const { id } = req.params;
+
+  const [teacher] = await db.select().from(teachers).where(eq(teachers.id, id));
+  if (!teacher) { res.status(404).json({ error: "Teacher not found" }); return; }
+
+  const links = await db
+    .select({ studentId: teacherStudents.studentId })
+    .from(teacherStudents)
+    .where(eq(teacherStudents.teacherId, id));
+
+  const studentIds = links.map((l) => l.studentId);
+
+  if (studentIds.length === 0) {
+    res.json({
+      totalStudents: 0,
+      activeThisWeek: 0,
+      inactiveThisWeek: 0,
+      totalSessionsThisWeek: 0,
+      avgSessionsPerActiveStudent: 0,
+      avgCompletionRate: 0,
+      activeRows: [],
+      inactiveStudents: [],
+    });
+    return;
+  }
+
+  const weekStats = await db.execute(sql`
+    SELECT
+      s.student_id,
+      st.full_name        AS student_name,
+      st.gender,
+      COUNT(*)            AS sessions_count,
+      SUM(
+        CASE WHEN s.ended_at IS NOT NULL
+        THEN EXTRACT(EPOCH FROM (s.ended_at - s.started_at)) / 60
+        ELSE 0 END
+      )                                       AS total_minutes,
+      COALESCE(
+        AVG(jsonb_array_length(s.conversation_history) / 2.0),
+        0
+      )                                       AS avg_turns,
+      ROUND(
+        100.0 * SUM(CASE WHEN s.ended_at IS NOT NULL THEN 1 ELSE 0 END)
+        / NULLIF(COUNT(*), 0)
+      )                                       AS completion_rate
+    FROM sessions s
+    INNER JOIN students st ON st.id = s.student_id
+    WHERE s.student_id = ANY(ARRAY[${sql.join(
+      studentIds.map((sid) => sql`${sid}::uuid`),
+      sql`, `
+    )}])
+      AND s.started_at > NOW() - INTERVAL '7 days'
+    GROUP BY s.student_id, st.full_name, st.gender
+  `);
+
+  type WeekRow = {
+    student_id: string;
+    student_name: string;
+    gender: string | null;
+    sessions_count: string;
+    total_minutes: string;
+    avg_turns: string;
+    completion_rate: string;
+  };
+
+  const activeRows = (weekStats.rows as WeekRow[]).map((r) => ({
+    studentId: r.student_id,
+    studentName: r.student_name,
+    gender: r.gender ?? null,
+    sessionsCount: Number(r.sessions_count),
+    totalMinutes: Math.round(Number(r.total_minutes)),
+    avgTurns: Math.round(Number(r.avg_turns)),
+    completionRate: Math.round(Number(r.completion_rate) || 0),
+  }));
+
+  const activeIds = new Set(activeRows.map((r) => r.studentId));
+
+  const allStudentRows = await db
+    .select({
+      studentId: students.id,
+      studentName: students.fullName,
+      gender: students.gender,
+      className: teacherStudents.className,
+    })
+    .from(teacherStudents)
+    .innerJoin(students, eq(teacherStudents.studentId, students.id))
+    .where(eq(teacherStudents.teacherId, id));
+
+  const inactiveStudents = allStudentRows
+    .filter((s) => !activeIds.has(s.studentId))
+    .map((s) => ({
+      studentId: s.studentId,
+      studentName: s.studentName,
+      gender: s.gender ?? null,
+      className: s.className,
+      studentUrl: `/web-app/student/${s.studentId}`,
+      sessionsThisWeek: 0,
+      lastSessionAt: null,
+    }));
+
+  const totalSessions = activeRows.reduce((sum, r) => sum + r.sessionsCount, 0);
+  const activeCount = activeRows.length;
+
+  res.json({
+    totalStudents: studentIds.length,
+    activeThisWeek: activeCount,
+    inactiveThisWeek: inactiveStudents.length,
+    totalSessionsThisWeek: totalSessions,
+    avgSessionsPerActiveStudent:
+      activeCount > 0
+        ? Math.round((totalSessions / activeCount) * 10) / 10
+        : 0,
+    avgCompletionRate:
+      activeCount > 0
+        ? Math.round(
+            activeRows.reduce((s, r) => s + r.completionRate, 0) / activeCount
+          )
+        : 0,
+    activeRows: activeRows.sort((a, b) => b.sessionsCount - a.sessionsCount),
+    inactiveStudents,
+  });
+});
+
+// ─── POST /api/teachers/:id/create-class-assessment ──────────────────────────
+
+router.post("/:id/create-class-assessment", async (req, res) => {
+  const { id } = req.params;
+  const { competenceId, assessmentType, questionCount } = req.body as {
+    competenceId: string;
+    assessmentType: "formative" | "pre_pilot" | "post_pilot";
+    questionCount?: number;
+  };
+
+  if (!competenceId || !assessmentType) {
+    res.status(400).json({ error: "competenceId and assessmentType required" });
+    return;
+  }
+
+  const [teacher] = await db.select().from(teachers).where(eq(teachers.id, id));
+  if (!teacher) { res.status(404).json({ error: "Teacher not found" }); return; }
+
+  const count_ = questionCount ?? (assessmentType === "formative" ? 3 : 5);
+  const genType = assessmentType === "formative" ? "formative" : "bepc";
+
+  let generated;
+  try {
+    generated = await generateAssessmentQuestions({
+      competenceId,
+      type: genType as "formative" | "bepc",
+      questionCount: count_,
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("not found")) {
+      res.status(404).json({ error: msg });
+    } else {
+      res.status(502).json({ error: "Échec de la génération des questions." });
+    }
+    return;
+  }
+
+  const [assessment] = await db
+    .insert(assessments)
+    .values({
+      type: assessmentType,
+      subject: generated.subject,
+      competenceId,
+      createdByTeacherId: id,
+      className: teacher.classAssignments[0] ?? "3ème",
+      markdownText: generated.markdownText ?? null,
+    })
+    .returning();
+
+  await db.insert(assessmentQuestions).values(
+    generated.questions.map((q, i) => ({
+      assessmentId: assessment.id,
+      orderIndex: i,
+      questionJson: q as unknown as {
+        type: "mcq" | "open";
+        question: string;
+        choices?: string[];
+        correctAnswer: string;
+        explanation: string;
+        competenceId: string;
+        leconId: string | null;
+        maxScore: number;
+        bepcFormat: boolean;
+      },
+    }))
+  );
+
+  const [classAssessment] = await db
+    .insert(classAssessments)
+    .values({
+      teacherId: id,
+      assessmentId: assessment.id,
+      className: teacher.classAssignments[0] ?? "3ème",
+      competenceId,
+      subject: generated.subject,
+    })
+    .returning();
+
+  res.json({
+    classAssessmentId: classAssessment.id,
+    assessmentId: assessment.id,
+    questionCount: generated.questions.length,
+    totalPoints: generated.totalPoints,
+    questions: generated.questions,
+    markdownText: generated.markdownText,
+  });
+});
+
+// ─── PATCH /api/teachers/:teacherId/students/:studentId/gender ────────────────
+
+router.patch("/:teacherId/students/:studentId/gender", async (req, res) => {
+  const { teacherId, studentId } = req.params;
+  const { gender } = req.body as { gender: "F" | "M" | null };
+
+  const [link] = await db
+    .select()
+    .from(teacherStudents)
+    .where(
+      and(
+        eq(teacherStudents.teacherId, teacherId),
+        eq(teacherStudents.studentId, studentId)
+      )
+    );
+
+  if (!link) {
+    res.status(403).json({ error: "Student not in your classes" });
+    return;
+  }
+
+  await db
+    .update(students)
+    .set({ gender: gender ?? null })
+    .where(eq(students.id, studentId));
+
+  res.json({ studentId, gender: gender ?? null });
 });
 
 export default router;

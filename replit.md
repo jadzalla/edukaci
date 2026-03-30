@@ -311,6 +311,41 @@ Generated Zod schemas. Barrel at `src/index.ts` re-exports everything from `./ge
 - CinetPay webhook simulation: `{received: true}` ✓
 - TypeScript typecheck: 0 errors ✓
 
+## Stage E4+E5+E6 — Teacher Workspace: Activity Dashboard + Assessment Creator
+
+### New DB table
+- `classAssessments` — `teacher_id`, `assessment_id`, `class_name`, `subject`, `competence_id`, `assigned_at`; students query via `/api/assessments/available` with NOT IN (assessment_responses) guard so each assessment is taken only once
+
+### New API endpoints (`artifacts/api-server/src/routes/teachersWorkspace.ts`)
+- `GET /api/teachers/:id/students` — list enrolled students with sessionsThisWeek + lastSessionAt
+- `GET /api/teachers/:id/students/:sid/sessions` — full session history (tutor + TP + assessment modes)
+- `GET /api/teachers/:id/activity-summary` — KPI aggregate: totalStudents, activeThisWeek, totalSessionsThisWeek, inactiveStudents list with copy-link URLs
+- `POST /api/teachers/:id/class-assessments` — creates a classAssessment row linking an assessment to a class; generates questions if assessment not yet populated
+- `PATCH /api/teachers/:id/students/:sid/gender` — set F/M gender (pilot onboarding catch-up)
+
+### New API endpoint (`artifacts/api-server/src/routes/assessments.ts`)
+- `GET /api/assessments/available?studentId=&subject=` — returns classAssessments not yet taken by student
+
+### Shared helper
+- `artifacts/api-server/src/lib/generateAssessmentQuestions.ts` — extracted Claude generation logic; used by both assessments.ts and teachersWorkspace.ts to avoid self-HTTP calls
+
+### New frontend components (`artifacts/web-app/src/components/TeacherWorkspace/`)
+- `ActivitySummary.tsx` — Activité tab: KPI grid, inactive student list with copy-links, empty states
+- `StudentActivityPanel.tsx` — Alertes sub-panel: per-student session history, F/M gender toggle, copy-link
+- `TeacherAssessmentCreator.tsx` — Corriger sub-panel: assessment type → competence → generate → preview flow
+
+### TeacherWorkspace.tsx
+- 5-tab bar: Cours / Maîtrise / Alertes / Corriger / Activité
+- Alertes tab: StudentActivityPanel + FlaggedSessionsList
+- Corriger tab: "Créer une évaluation" toggle → TeacherAssessmentCreator
+
+### SubjectView.tsx (Part 9)
+- Fetches `/api/assessments/available?studentId=&subject=` on mount
+- Renders "Évaluation assignée par ton professeur" section above competences list when assignments exist
+- One-shot display (NOT IN guard prevents re-taking)
+
+### TypeScript: 0 errors in both api-server and web-app
+
 ## User Preferences
 
 - **Always provide clickable test links** after every update so the user can immediately verify the changes in the browser.

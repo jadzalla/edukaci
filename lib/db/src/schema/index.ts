@@ -6,3 +6,4 @@ export * from "./sessions";
 export * from "./assessments";
 export * from "./payments";
 export * from "./cache";
+export * from "./classAssessments";
