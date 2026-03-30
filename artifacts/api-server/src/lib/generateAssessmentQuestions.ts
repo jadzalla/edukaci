@@ -43,6 +43,79 @@ function sanitizeJsonControlChars(s: string): string {
   return out;
 }
 
+// One-shot validation: sends all MCQ questions back to Claude to confirm
+// correctAnswer matches the explanation calculation. Fail-open — if the
+// verification call fails for any reason, the original questions are returned.
+async function validateMcqAnswers(
+  questions: GeneratedQuestion[]
+): Promise<GeneratedQuestion[]> {
+  const mcqs = questions.filter((q) => q.type === "mcq" && q.id);
+  if (mcqs.length === 0) return questions;
+
+  const payload = mcqs.map((q) => ({
+    id: q.id,
+    question: q.question,
+    choices: q.choices,
+    correctAnswer: q.correctAnswer,
+    explanation: q.explanation,
+  }));
+
+  const verifyPrompt = `Vérifie chaque question MCQ. Pour chaque question, lis l'explication, refais le calcul,
+et confirme quelle lettre (A/B/C/D) correspond au bon résultat.
+Si la lettre dans correctAnswer est fausse, corrige-la.
+
+RÈGLE ABSOLUE : réponds UNIQUEMENT avec un tableau JSON. Format exact :
+[{"id":"q1","correctAnswer":"B"}, {"id":"q2","correctAnswer":"A"}, ...]
+Commence par [ et termine par ]. Aucun autre texte.
+
+Questions :
+${JSON.stringify(payload, null, 0)}`;
+
+  try {
+    const res = await client.messages.create({
+      model: MODEL,
+      max_tokens: 512,
+      messages: [{ role: "user", content: verifyPrompt }],
+    });
+
+    const raw = res.content
+      .filter((b) => b.type === "text")
+      .map((b) => (b as { type: "text"; text: string }).text)
+      .join("");
+
+    const start = raw.indexOf("[");
+    const end = raw.lastIndexOf("]");
+    if (start === -1 || end <= start) return questions;
+
+    const corrections = JSON.parse(raw.slice(start, end + 1)) as Array<{
+      id: string;
+      correctAnswer: string;
+    }>;
+    if (!Array.isArray(corrections)) return questions;
+
+    const correctionMap = new Map(corrections.map((c) => [c.id, c.correctAnswer]));
+
+    let fixCount = 0;
+    const validated = questions.map((q) => {
+      if (q.type !== "mcq" || !q.id) return q;
+      const fixed = correctionMap.get(q.id as string);
+      if (fixed && /^[A-D]$/.test(fixed) && fixed !== q.correctAnswer) {
+        fixCount++;
+        return { ...q, correctAnswer: fixed };
+      }
+      return q;
+    });
+
+    if (fixCount > 0) {
+      console.warn(`[validateMcqAnswers] Fixed ${fixCount} incorrect correctAnswer field(s)`);
+    }
+    return validated;
+  } catch (err) {
+    console.error("[validateMcqAnswers] Validation failed (fail-open):", err);
+    return questions;
+  }
+}
+
 export async function generateAssessmentQuestions(params: {
   competenceId: string;
   type: "formative" | "bepc" | "pre_pilot" | "post_pilot";
@@ -98,6 +171,11 @@ CHAQUE ÉLÉMENT DU TABLEAU :
   "maxScore": entier (2-10),
   "bepcFormat": ${isBEPC}
 }
+
+CRITIQUE — COHÉRENCE MCQ : Avant d'écrire correctAnswer, effectue le calcul complet dans ta tête.
+La lettre dans correctAnswer DOIT correspondre exactement au choix dont la valeur est le résultat du calcul.
+Si ton explication dit "p = 2000 × 20 = 40 000 kg·m/s", alors correctAnswer doit être la lettre du choix "40 000 kg·m/s".
+Ne mets JAMAIS une lettre dans correctAnswer qui ne correspond pas au résultat calculé.
 
 IMPORTANT pour les questions ouvertes : résume correctAnswer et explanation sur UNE SEULE LIGNE chacune.`;
 
@@ -167,10 +245,13 @@ EXIGENCES :
     throw new Error("Claude returned non-JSON for assessment generation");
   }
 
-  const questions = rawQuestions.map((q, i) => ({
+  const rawTagged = rawQuestions.map((q, i) => ({
     ...q,
     id: `q${i + 1}`,
   })) as GeneratedQuestion[];
+
+  // Validation pass: re-check every MCQ correctAnswer against its explanation
+  const questions = await validateMcqAnswers(rawTagged);
 
   const totalPoints = questions.reduce(
     (sum, q) => sum + (typeof q.maxScore === "number" ? q.maxScore : 0),
